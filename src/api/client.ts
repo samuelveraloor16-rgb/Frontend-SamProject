@@ -18,13 +18,16 @@ export class ApiRequestError extends Error {
   readonly error: string;
   /** Mensajes aplanados del backend (string[] en validación, string en negocio). */
   readonly mensajes: string[];
+  /** Solo 429: segundos indicados por el servidor; null si faltan/no son válidos. */
+  readonly retryAfterSeconds: number | null;
 
-  constructor(statusCode: number, error: string, mensajes: string[]) {
+  constructor(statusCode: number, error: string, mensajes: string[], retryAfterSeconds: number | null = null) {
     super(mensajes.join(' '));
     this.name = 'ApiRequestError';
     this.statusCode = statusCode;
     this.error = error;
     this.mensajes = mensajes;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 
   get esErrorDeRed(): boolean {
@@ -128,11 +131,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (res.status === 204) { requireCurrent(); return undefined as T; }
 
   if (!res.ok) {
+    // No inferir cuota ni fecha con el reloj cliente. El contrato usa delta-seconds.
+    const retryAfter = res.status === 429 ? res.headers.get('Retry-After') : null;
+    const seconds = retryAfter !== null && /^\d+$/.test(retryAfter) ? Number(retryAfter) : NaN;
     const errorBody = await parseErrorBody(res);
     throw new ApiRequestError(
       res.status,
       errorBody?.error ?? 'Error',
       normalizarMensajes(errorBody, `Error ${res.status} al contactar el servidor.`),
+      Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : null,
     );
   }
 
