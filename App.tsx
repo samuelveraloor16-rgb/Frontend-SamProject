@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
 import { AuthProvider } from './src/auth/AuthContext';
+import { ChatHostProvider } from './src/lib/ChatHostContext';
 
 // Cliente de TanStack Query. Sin reintentos agresivos por defecto:
 // las decisiones de cacheo se tomarán con las pantallas de datos.
@@ -23,8 +24,10 @@ export default function App() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
+            <ChatHostProvider>
             <StatusBar style="dark" />
             <AppNavigator />
+            </ChatHostProvider>
           </AuthProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

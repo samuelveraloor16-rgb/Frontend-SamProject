@@ -21,6 +21,7 @@ type AuthContextValue = ReturnType<SessionController['getSnapshot']> & {
   iniciarReset: () => number;
   finalizarReset: (id: number, resultado: 'exito' | 'incierto' | 'rechazado') => Promise<void>;
   capturarSesion: () => SelloSesion | null; esSesionActual: (sello: SelloSesion | null) => boolean;
+  subscribeSesion: SessionController['subscribe'];
   esCredencialActual: (sello: SelloSesion | null) => boolean;
   actualizarUsuario: (usuario: Usuario, sello: SelloSesion | null) => void;
   salirLocalSiSesionActual: (sello: SelloSesion | null, aviso: string) => Promise<void>; limpiarAviso: () => void;
@@ -55,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }));
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   useEffect(() => {
-    setUnauthorizedHandler(controller.unauthorized);
+    setUnauthorizedHandler(controller.unauthorized, controller.capturarOrigenHttp);
     let reporteSello = controller.capturarSesion();
     const sync = () => {
       sincronizarReportes();
@@ -77,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     iniciarReset: controller.iniciarReset, finalizarReset: controller.finalizarReset,
     reintentarBorrado: controller.retryCleanup, actualizarUsuario: controller.actualizarUsuario,
     capturarSesion: controller.capturarSesion, esSesionActual: controller.esSesionActual, esCredencialActual: controller.esCredencialActual,
+    subscribeSesion: controller.subscribe,
     salirLocalSiSesionActual: controller.salirLocalSiSesionActual, limpiarAviso: controller.limpiarAviso, perfilEscrituras, push }}>
     {children}
   </AuthContext.Provider>;

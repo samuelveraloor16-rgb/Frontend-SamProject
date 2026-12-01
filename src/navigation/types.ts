@@ -6,6 +6,7 @@ export type PrincipalTabParamList = {
 };
 
 export type RootStackParamList = {
+  Chat: { proyectoId: string };
   /** Público: acceso y registro. */
   Acceso: undefined;
   Registro: undefined;

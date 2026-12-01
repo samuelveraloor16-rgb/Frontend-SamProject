@@ -11,6 +11,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { obtenerProgreso, obtenerProyecto } from '../api/proyectos';
+import { obtenerEspacio } from '../api/espacios';
 import { cambiarEstadoTarea, listarTareasProyecto } from '../api/tareas';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
@@ -59,6 +60,13 @@ export function ProyectoScreen() {
   });
 
   const proyecto = proyectoQuery.data ?? null;
+  // Solo controla la presencia de la acción; NO acredita acceso al chat.
+  const asistenteQuery = useQuery({
+    queryKey: ['espacio-asistente', proyecto?.espacioId],
+    queryFn: () => obtenerEspacio(proyecto!.espacioId),
+    enabled: !!proyecto?.espacioId,
+    staleTime: 0,
+  });
   const progreso = progresoQuery.data ?? null;
   const tareas = tareasQuery.data?.datos ?? [];
   const refrescando =
@@ -103,6 +111,13 @@ export function ProyectoScreen() {
         }
         ListHeaderComponent={
           <>
+            {proyecto && asistenteQuery.isSuccess && asistenteQuery.data.asistenteActivo === true && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Preguntar sobre este proyecto"
+                onPress={() => navigation.navigate('Chat', { proyectoId })}
+                style={{ minHeight: 48, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: colors.primary, borderRadius: 8 }}>
+                <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '600' }}>Preguntar</Text>
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Ver panel del proyecto"

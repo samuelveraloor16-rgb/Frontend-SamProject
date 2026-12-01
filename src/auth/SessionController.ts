@@ -141,6 +141,12 @@ export class SessionController {
     }
   };
   unauthorized = () => { if (!this.cleanupRequired) void this.salirLocal('Tu sesión ya no es válida. Inicia sesión de nuevo.'); };
+  /** Origen HTTP opaco, también durante GET /perfil de restauración/revalidación.
+   * No lee JWT ni exige estado autenticado: no cambia la política de esos flujos. */
+  capturarOrigenHttp = (): (() => boolean) => {
+    const generation = this.generation, version = this.d.getTokenVersion();
+    return () => generation === this.generation && version === this.d.getTokenVersion();
+  };
   iniciarReset = (): number => {
     const id = ++this.resetSerial;
     let finish!: () => void;

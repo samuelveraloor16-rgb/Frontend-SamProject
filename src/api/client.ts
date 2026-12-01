@@ -38,9 +38,10 @@ export function esEscrituraIncierta(error: unknown): boolean {
 }
 
 /** Se invoca cuando el backend responde 401 (token inválido/expirado/versión). */
-let onUnauthorized: (() => void) | null = null;
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
-  onUnauthorized = handler;
+let authContext: { handler: () => void; captureOrigin?: () => (() => boolean) } | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null, captureOrigin?: () => (() => boolean)): void {
+  // Identidad propia por registro: un request viejo no puede adoptar otro Provider.
+  authContext = handler ? { handler, captureOrigin } : null;
 }
 
 type RequestOptions = {
@@ -82,6 +83,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = auth ? (options.bearer ?? getToken()) : null;
   const tokenVersion = getTokenVersion();
+  const origin = auth && options.bearer === undefined ? authContext : null;
+  const isOriginCurrent = origin?.captureOrigin?.();
+  const current = () => tokenVersion === getTokenVersion()
+    && origin === authContext && (isOriginCurrent?.() ?? true);
+  const requireCurrent = () => {
+    if (auth && options.bearer === undefined && !current()) {
+      throw new ApiRequestError(0, 'SessionChanged', ['La sesión de esta solicitud ya no está vigente.']);
+    }
+  };
   if (auth) {
     if (token) headers.Authorization = `Bearer ${token}`;
   }
@@ -111,11 +121,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       error.name = 'AbortError';
       throw error;
     }
-    if (auth && options.bearer === undefined && token && tokenVersion === getTokenVersion()) onUnauthorized?.();
+    if (auth && options.bearer === undefined && token && current()) origin?.handler();
     throw new ApiRequestError(401, 'Unauthorized', ['No autorizado.']);
   }
 
-  if (res.status === 204) return undefined as T;
+  if (res.status === 204) { requireCurrent(); return undefined as T; }
 
   if (!res.ok) {
     const errorBody = await parseErrorBody(res);
@@ -127,10 +137,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   let text: string;
+  requireCurrent();
   options.onResponseHeaders?.(res.headers);
   try { text = await res.text(); } catch {
     throw new ApiRequestError(0, 'NetworkError', ['No se pudo completar la respuesta. Revisa tu conexión.']);
   }
+  requireCurrent();
   if (!text) return undefined as T;
   try {
     return JSON.parse(text) as T;
