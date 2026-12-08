@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { invitarMiembro, listarEspacios, obtenerEspacio } from '../api/espacios';
+import { invitarMiembro, obtenerEspacio } from '../api/espacios';
 import { crearProyecto, listarProyectos } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
@@ -25,6 +25,10 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState } from '../components/EmptyState';
 import { ProgresoBar } from '../components/ProgresoBar';
 import { PickerModal } from '../components/PickerModal';
+import { NombreEspacioForm } from '../components/NombreEspacioForm';
+import { puedeRenombrarEspacio } from '../lib/espacios';
+import { useGuardaContexto } from '../lib/useGuardaContexto';
+import { useAuth } from '../auth/AuthContext';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Espacio'>;
@@ -46,19 +50,21 @@ export function EspacioScreen() {
   const queryClient = useQueryClient();
   const [modalProyecto, setModalProyecto] = useState(false);
   const [modalInvitar, setModalInvitar] = useState(false);
+  const [editandoNombre, setEditandoNombre] = useState<string | null>(null);
+  const [denegado, setDenegado] = useState<string | null>(null);
+  const auth = useAuth();
+  const guarda = useGuardaContexto(`${auth.usuario?.id}:${espacioId}`);
 
   const espacioQuery = useQuery({
-    queryKey: ['espacios'],
-    queryFn: listarEspacios,
-    select: (data) => data.datos.find((e) => e.id === espacioId) ?? null,
-  });
-  const espacioDirectoQuery = useQuery({
     queryKey: ['espacio', espacioId],
     queryFn: () => obtenerEspacio(espacioId),
-    enabled: espacioQuery.data === null,
+    refetchOnMount: 'always',
+    retry: false,
   });
-  const espacio = espacioQuery.data ?? espacioDirectoQuery.data ?? null;
-  const esAdmin = espacio?.miRol === 'ADMINISTRADOR';
+  const espacio = espacioQuery.isError ? null : espacioQuery.data ?? null;
+  const esAdmin = puedeRenombrarEspacio(espacio,
+    espacioQuery.isSuccess && espacioQuery.isFetchedAfterMount && !espacioQuery.isFetching,
+    denegado === espacioId);
 
   const proyectosQuery = useQuery({
     queryKey: ['proyectos', espacioId],
@@ -68,7 +74,10 @@ export function EspacioScreen() {
 
   const refrescando = espacioQuery.isRefetching || proyectosQuery.isRefetching;
   const refrescar = () => {
-    void espacioQuery.refetch();
+    const actual = guarda.capturar();
+    void espacioQuery.refetch().then((result) => {
+      if (actual() && result.isSuccess) setDenegado(null);
+    });
     void proyectosQuery.refetch();
   };
 
@@ -96,6 +105,7 @@ export function EspacioScreen() {
       />
 
       <FlatList
+        keyboardShouldPersistTaps="handled"
         data={proyectos}
         keyExtractor={(p) => p.id}
         contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
@@ -109,6 +119,32 @@ export function EspacioScreen() {
         }
         ListHeaderComponent={
           <>
+            {espacioQuery.isPending ? <ActivityIndicator color={colors.primary} /> : null}
+            {espacioQuery.isError || denegado === espacioId ? (
+              <View className="mb-3 rounded-xl border border-secondary bg-white px-4 py-3">
+                <Text accessibilityLiveRegion="polite" className="text-text">{espacioQuery.isError ? mensajeDeError(espacioQuery.error) : 'No hay permiso confirmado para editar este espacio.'}</Text>
+                <Pressable accessibilityRole="button" onPress={refrescar} className="min-h-[48px] justify-center">
+                  <Text className="font-semibold text-primary">Actualizar espacio</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            {editandoNombre === espacioId ? (
+              <NombreEspacioForm key={`${auth.usuario?.id}:${espacioId}`} espacioId={espacioId}
+                nombreInicial={espacio?.nombre ?? ''} permitido={esAdmin}
+                onCerrar={() => setEditandoNombre(null)}
+                onDenegado={() => {
+                  setDenegado(espacioId);
+                  void queryClient.invalidateQueries({ queryKey: ['espacio', espacioId] });
+                  void queryClient.invalidateQueries({ queryKey: ['espacios'] });
+                }} />
+            ) : esAdmin ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Editar nombre del espacio"
+                onPress={() => { if (esAdmin) setEditandoNombre(espacioId); }}
+                className="mb-3 min-h-[48px] flex-row items-center gap-3 rounded-xl border border-secondary bg-white px-4 py-3">
+                <Ionicons name="pencil-outline" size={20} color={colors.primary} />
+                <Text className="font-semibold text-primary">Editar nombre del espacio</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Abrir el calendario del espacio"

@@ -9,13 +9,15 @@ import { ScreenHeader } from '../components/ScreenHeader';
 
 /**
  * Pestaña principal «Bandeja» (RF-13): la Bandeja de entrada del espacio
- * personal (o el primero disponible). Misma lista de tareas, mismo filtro
+ * personal. Misma lista de tareas, mismo filtro
  * «bandeja»; desde aquí se crea la tarea rápida en dos toques.
  */
 export function BandejaTabScreen() {
-  const espaciosQuery = useQuery({ queryKey: ['espacios'], queryFn: listarEspacios });
+  // No es un selector/listado completo: el contrato ordena personales primero.
+  // Nunca elegir un equipo por ausencia/error de otra página.
+  const espaciosQuery = useQuery({ queryKey: ['espacios', 'personal'], queryFn: () => listarEspacios({ page: 1, pageSize: 1 }) });
   const espacios = espaciosQuery.data?.datos ?? [];
-  const espacio = espacios.find((e) => e.esPersonal) ?? espacios[0] ?? null;
+  const espacio = espacios.find((e) => e.esPersonal) ?? null;
 
   if (espaciosQuery.isLoading) {
     return (

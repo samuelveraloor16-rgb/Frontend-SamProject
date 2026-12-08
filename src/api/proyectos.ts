@@ -36,3 +36,11 @@ export function obtenerProyecto(proyectoId: string): Promise<Proyecto> {
 export function obtenerProgreso(proyectoId: string): Promise<ProgresoProyecto> {
   return request<ProgresoProyecto>(`/proyectos/${proyectoId}/progreso`);
 }
+
+/**
+ * DELETE /proyectos/:id — solo ADMINISTRADOR del espacio y nunca la Bandeja.
+ * El borrado es físico y en cascada; responde 204 sin cuerpo.
+ */
+export function eliminarProyecto(proyectoId: string): Promise<void> {
+  return request<void>(`/proyectos/${encodeURIComponent(proyectoId)}`, { method: 'DELETE' });
+}

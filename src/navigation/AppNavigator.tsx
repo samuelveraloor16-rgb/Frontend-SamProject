@@ -15,6 +15,7 @@ import { ChatScreen } from '../screens/ChatScreen';
 import { PanelProyectoScreen } from '../screens/PanelProyectoScreen';
 import { TareasScreen } from '../screens/TareasScreen';
 import { TareaDetalleScreen } from '../screens/TareaDetalleScreen';
+import { CrearTareaScreen } from '../screens/CrearTareaScreen';
 import { KanbanScreen } from '../screens/KanbanScreen';
 import { CalendarioScreen } from '../screens/CalendarioScreen';
 import { TareaRapidaScreen } from '../screens/TareaRapidaScreen';
@@ -92,7 +93,14 @@ function PantallaDeCarga() {
 }
 
 export function AppNavigator() {
-  const { estado, usuario, aviso, errorValidacion, revalidar, reintentarBorrado, push, capturarSesion, esSesionActual } = useAuth();
+  const { estado, usuario, aviso, errorValidacion, revalidar, salirLocal, reintentarBorrado, push, capturarSesion, esSesionActual } = useAuth();
+  const salidaLocalEnCurso = useRef(false);
+  const abandonarSesionLocal = async () => {
+    if (salidaLocalEnCurso.current || estado !== 'error-validacion') return;
+    salidaLocalEnCurso.current = true;
+    try { await salirLocal('Abandonaste la sesión local. Inicia sesión para volver a usar tu cuenta. No se invalidaron sesiones en el servidor.'); }
+    finally { salidaLocalEnCurso.current = false; }
+  };
   const [navigationRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
   useEffect(() => () => push.setNavigator(null), [push]);
   const coordinator = useRef(new ResetLinkCoordinator());
@@ -127,7 +135,14 @@ export function AppNavigator() {
   if (estado === 'cargando') {
     return <PantallaDeCarga />;
   }
-  if (estado === 'error-validacion') return <View className="flex-1 justify-center bg-background px-6"><Text accessibilityRole="header" className="text-primary text-[24px] mb-4">Comprobar sesión</Text>{aviso ? <Text accessibilityLiveRegion="polite" className="text-text mb-3">{aviso}</Text> : null}<Text accessibilityLiveRegion="polite" className="text-text mb-5">{errorValidacion}</Text><PrimaryButton titulo="Reintentar" onPress={() => void revalidar()} /></View>;
+  if (estado === 'error-validacion') return <View className="flex-1 justify-center bg-background px-6">
+    <Text accessibilityRole="header" className="text-primary text-[24px] mb-4">Comprobar sesión</Text>
+    {aviso ? <Text accessibilityLiveRegion="polite" className="text-text mb-3">{aviso}</Text> : null}
+    <Text accessibilityLiveRegion="polite" className="text-text mb-5">{errorValidacion}</Text>
+    <PrimaryButton titulo="Reintentar" onPress={() => void revalidar()} />
+    <Text className="text-text mt-6 mb-3">También puedes abandonar la sesión en este dispositivo y volver al acceso. Esto no invalida sesiones en el servidor. Para usar tu cuenta después, tendrás que iniciar sesión de nuevo.</Text>
+    <PrimaryButton titulo="Abandonar sesión local y volver al acceso" onPress={() => void abandonarSesionLocal()} />
+  </View>;
 
   const autenticado = estado === 'autenticado' && usuario != null;
 
@@ -156,6 +171,7 @@ export function AppNavigator() {
             <Stack.Screen name="PanelProyecto" component={PanelProyectoScreen} />
             <Stack.Screen name="Tareas" component={TareasScreen} />
             <Stack.Screen name="TareaDetalle" component={TareaDetalleScreen} />
+            <Stack.Screen name="CrearTarea" component={CrearTareaScreen} />
             <Stack.Screen name="Kanban" component={KanbanScreen} />
             <Stack.Screen name="Calendario" component={CalendarioScreen} />
             <Stack.Screen

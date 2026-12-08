@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,7 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { listarBandeja, listarEspacios } from '../api/espacios';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { listarBandeja, obtenerEspacio } from '../api/espacios';
 import { listarTareasProyecto, cambiarEstadoTarea } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
@@ -21,11 +24,13 @@ import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 import type { EstadoTarea, PrioridadTarea, TareaFiltros } from '../api/types';
 import { ScreenHeader } from './ScreenHeader';
-import { TareaItem } from './TareaItem';
+import { TareaGrupo, SubtareasSinPadre } from './TareaGrupo';
+import { organizarTareas } from '../lib/jerarquiaTareas';
 import { EmptyState } from './EmptyState';
 import { PickerModal } from './PickerModal';
-import { TareaFab } from './TareaFab';
+import { CapturaBandeja } from './CapturaBandeja';
 import { PRIORIDAD_ORDEN } from './PrioridadBadge';
+import { accesoDenegado, MENSAJE_ACCESO_PROYECTO } from '../lib/accionesProyecto';
 
 export type TareasContentProps = {
   modo: 'proyecto' | 'bandeja';
@@ -59,6 +64,7 @@ const ORDEN_OPCIONES: { valor: OrdenValor; etiqueta: string; detalle: string }[]
 export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }: TareasContentProps) {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
+  const insets = useSafeAreaInsets();
 
   const [estado, setEstado] = useState<EstadoTarea | undefined>();
   const [prioridad, setPrioridad] = useState<PrioridadTarea | undefined>();
@@ -70,6 +76,7 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
   const [direccion, setDireccion] = useState<'asc' | 'desc'>('desc');
 
   const [picker, setPicker] = useState<'estado' | 'prioridad' | 'responsable' | 'orden' | null>(null);
+  const [espacioRevocado, setEspacioRevocado] = useState<string | null>(null);
 
   // Búsqueda con debounce para no lanzar una petición por tecla.
   useEffect(() => {
@@ -127,16 +134,15 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
   });
   const proyecto = detalleQuery.data ?? null;
   const miembros = proyecto?.miembros ?? [];
-  const espacioIdDelProyecto = modo === 'proyecto' ? proyecto?.espacioId : espacioId;
 
   const espaciosQuery = useQuery({
-    queryKey: ['espacios'],
-    queryFn: listarEspacios,
-    enabled: modo === 'bandeja',
+    queryKey: ['espacio', espacioId],
+    queryFn: () => obtenerEspacio(espacioId!),
+    enabled: modo === 'bandeja' && !!espacioId,
   });
   const nombreEspacio =
     modo === 'bandeja'
-      ? espaciosQuery.data?.datos.find((e) => e.id === espacioId)?.nombre
+      ? espaciosQuery.data?.nombre
       : undefined;
 
   const cambiarEstado = useMutation({
@@ -159,6 +165,9 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
     orden !== 'creadoEn' ||
     direccion !== 'desc';
 
+  const filtradas = !!(estado || prioridad || responsableId || vencidas || q);
+  const jerarquia = useMemo(() => organizarTareas(tareas, filtradas), [tareas, filtradas]);
+
   const limpiarFiltros = () => {
     setEstado(undefined);
     setPrioridad(undefined);
@@ -179,8 +188,46 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
         ? `Progreso del backend: ${Math.round(proyecto.progreso)}% · ${proyecto.miembros.length} ${proyecto.miembros.length === 1 ? 'miembro' : 'miembros'}`
         : undefined;
 
+  const sinAcceso = espacioRevocado === espacioId || [detalleQuery, tareasQuery, ...(modo === 'bandeja' ? [espaciosQuery] : [])].some(
+    (consulta) => consulta.isError && accesoDenegado(consulta.error),
+  );
+  const puedeCrearContextual =
+    modo === 'proyecto' && !!proyectoId && detalleQuery.isSuccess && !detalleQuery.isError &&
+    !tareasQuery.isError && !sinAcceso && proyecto != null && proyecto.archivado !== true;
+  const puedeTareaRapida = modo === 'bandeja' && !!espacioId && !sinAcceso &&
+    tareasQuery.isSuccess && !tareasQuery.isError && !!bandejaProyectoId &&
+    espaciosQuery.isSuccess && !espaciosQuery.isError &&
+    espaciosQuery.data?.id === espacioId &&
+    detalleQuery.isSuccess && !detalleQuery.isError && proyecto?.id === bandejaProyectoId &&
+    proyecto?.espacioId === espacioId && proyecto?.esBandejaDeEntrada === true && !proyecto.archivado;
+
+  const irACrearTarea = () => {
+    if (!puedeCrearContextual) return;
+    navigation.navigate('CrearTarea', { proyectoId: proyectoId! });
+  };
+
+  if (sinAcceso) {
+    return (
+      <View className="flex-1 bg-background">
+        <ScreenHeader titulo="Tareas" sinAtras={sinAtras} />
+        <View className="flex-1 justify-center px-5" testID="tareas-acceso-perdido">
+          <Text accessibilityLiveRegion="polite" className="text-[14px] leading-5 text-[#8C2F28]">
+            {MENSAJE_ACCESO_PROYECTO}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('Principal', { screen: 'Inicio' })}
+            className="mt-4 min-h-[48px] items-center justify-center rounded-xl border border-primary px-5"
+          >
+            <Text className="text-[15px] font-semibold text-primary">Volver a Inicio</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <View className="flex-1 bg-background">
+    <KeyboardAvoidingView enabled={modo === 'bandeja'} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1 bg-background">
       <ScreenHeader
         titulo={titulo}
         subtitulo={subtitulo}
@@ -203,6 +250,11 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
           </Pressable>
         }
       />
+
+      {modo === 'bandeja' && espacioId ? (
+        <CapturaBandeja key={espacioId} espacioId={espacioId} habilitada={puedeTareaRapida}
+          onAccesoPerdido={() => setEspacioRevocado(espacioId)} />
+      ) : null}
 
       {/* Buscador */}
       <View className="border-b border-secondary px-4 pb-2 pt-3">
@@ -284,9 +336,11 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
 
       {/* Lista */}
       <FlatList
-        data={tareas}
-        keyExtractor={(t) => t.id}
-        contentContainerStyle={{ padding: 16, paddingBottom: 110 }}
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        data={jerarquia.grupos}
+        keyExtractor={(grupo) => grupo.padre.id}
+        contentContainerStyle={{ padding: 16, paddingBottom: modo === 'bandeja' ? 32 + insets.bottom : 110 }}
         refreshControl={
           <RefreshControl
             refreshing={tareasQuery.isRefetching && !tareasQuery.isFetchingNextPage}
@@ -296,12 +350,39 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
           />
         }
         ListHeaderComponent={
-          total !== undefined ? (
-            <Text className="mb-2 text-[12px] text-text opacity-60">
-              {total} {total === 1 ? 'tarea' : 'tareas'}
-              {hayFiltros ? ' con los filtros actuales' : ''}
-            </Text>
-          ) : undefined
+          <>
+            {modo === 'proyecto' ? (
+              puedeCrearContextual ? (
+                <View className="mb-4">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Nueva tarea"
+                    testID="proyecto-nueva-tarea"
+                    onPress={irACrearTarea}
+                    className="min-h-[48px] flex-row items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 active:bg-[#1C4738]"
+                  >
+                    <Ionicons name="add" size={20} color="#F7F8F5" />
+                    <Text className="text-[15px] font-semibold text-[#F7F8F5]">Nueva tarea</Text>
+                  </Pressable>
+                  <Text className="mt-1.5 text-[12px] leading-4 text-text opacity-60">
+                    Se guardará en este proyecto, no en la Bandeja.
+                  </Text>
+                </View>
+              ) : null
+            ) : null}
+            {total !== undefined ? (
+              <Text className="mb-2 text-[12px] text-text opacity-60">
+                {total} registros de tareas y subtareas (backend)
+                {hayFiltros ? ' con los filtros actuales' : ''}
+              </Text>
+            ) : null}
+            <SubtareasSinPadre
+              tareas={jerarquia.sinPadreVisible}
+              soloLectura={proyecto?.archivado === true || cambiarEstado.isPending}
+              onAbrir={(tareaId) => navigation.navigate('TareaDetalle', { tareaId })}
+              onCambiarEstado={(tarea, siguiente) => cambiarEstado.mutate({ id: tarea.id, siguiente })}
+            />
+          </>
         }
         ListEmptyComponent={
           tareasQuery.isLoading ? (
@@ -321,36 +402,61 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
                 <Text className="text-[13px] font-semibold text-[#8C2F28]">Reintentar</Text>
               </Pressable>
             </View>
-          ) : (
+          ) : tareas.length > 0 ? undefined : hayFiltros ? (
+            <EmptyState
+              icono="funnel-outline"
+              titulo="Nada coincide con esos filtros"
+              detalle="Prueba a quitar algún filtro o a cambiar la búsqueda. El proyecto puede tener otras tareas."
+              accion={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Limpiar filtros"
+                  testID="tareas-limpiar-filtros"
+                  onPress={limpiarFiltros}
+                  className="rounded-xl border border-primary px-5 py-2.5"
+                >
+                  <Text className="text-[14px] font-semibold text-primary">Limpiar filtros</Text>
+                </Pressable>
+              }
+            />
+          ) : modo === 'proyecto' ? (
             <EmptyState
               icono="checkbox-outline"
-              titulo={hayFiltros ? 'Nada coincide con esos filtros' : 'Sin tareas aquí'}
-              detalle={
-                hayFiltros
-                  ? 'Prueba a quitar algún filtro o a cambiar la búsqueda.'
-                  : 'Toca el botón + para crear tu primera tarea rápida.'
-              }
+              titulo="Aún no hay tareas en este proyecto"
+               detalle="Crea la primera tarea y aparecerá aquí, en el Kanban y en el calendario si tiene fecha límite."
               accion={
-                hayFiltros ? (
+                puedeCrearContextual ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={limpiarFiltros}
-                    className="rounded-xl border border-primary px-5 py-2.5"
+                    accessibilityLabel="Nueva tarea"
+                    testID="tareas-vacio-crear"
+                    onPress={irACrearTarea}
+                    className="min-h-[48px] flex-row items-center justify-center gap-2 rounded-xl border border-primary px-5 py-3 active:bg-secondary"
                   >
-                    <Text className="text-[14px] font-semibold text-primary">Limpiar filtros</Text>
+                    <Ionicons name="add" size={18} color={colors.primary} />
+                    <Text className="text-[15px] font-semibold text-primary">Nueva tarea</Text>
                   </Pressable>
                 ) : undefined
               }
             />
+          ) : (
+            <EmptyState
+              icono="file-tray-outline"
+              titulo="Tu Bandeja está vacía"
+              detalle="Escribe en Nueva tarea y toca Agregar. Podrás organizarla después."
+            />
           )
         }
         renderItem={({ item }) => (
-          <TareaItem
-            tarea={item}
+          <TareaGrupo
+            key={`${scopeKey}:${JSON.stringify(filtros)}:${item.padre.id}`}
+            grupo={item}
+            filtradas={filtradas}
+            soloLectura={proyecto?.archivado === true || cambiarEstado.isPending}
             onCambiarEstado={(tarea, siguiente) =>
               cambiarEstado.mutate({ id: tarea.id, siguiente })
             }
-            onAbrir={() => navigation.navigate('TareaDetalle', { tareaId: item.id })}
+            onAbrir={(tareaId) => navigation.navigate('TareaDetalle', { tareaId })}
           />
         )}
         ListFooterComponent={
@@ -379,8 +485,6 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
           </Text>
         </View>
       ) : null}
-
-      <TareaFab onPress={() => navigation.navigate('TareaRapida', { espacioId: espacioIdDelProyecto })} />
 
       {/* Selectores */}
       <PickerModal<EstadoTarea>
@@ -423,7 +527,7 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
         limpiarEtiqueta="Fecha de creación"
         mostrarLimpiar={false}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

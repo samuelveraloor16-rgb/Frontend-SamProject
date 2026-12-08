@@ -7,10 +7,17 @@ type PrimaryButtonProps = {
   onPress: () => void;
   cargando?: boolean;
   deshabilitado?: boolean;
+  testID?: string;
 };
 
 /** Botón primario institucional: verde profundo, texto claro, estado de carga. */
-export function PrimaryButton({ titulo, onPress, cargando = false, deshabilitado = false }: PrimaryButtonProps) {
+export function PrimaryButton({
+  titulo,
+  onPress,
+  cargando = false,
+  deshabilitado = false,
+  testID,
+}: PrimaryButtonProps) {
   const [pressed, setPressed] = useState(false);
   const inactivo = cargando || deshabilitado;
   return (
@@ -18,6 +25,7 @@ export function PrimaryButton({ titulo, onPress, cargando = false, deshabilitado
       accessibilityRole="button"
       accessibilityLabel={titulo}
       accessibilityState={{ disabled: inactivo, busy: cargando }}
+      testID={testID}
       disabled={inactivo}
       onPress={onPress}
       onPressIn={() => setPressed(true)}

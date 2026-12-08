@@ -8,7 +8,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -17,11 +18,13 @@ import Animated, {
   runOnJS,
   type SharedValue,
 } from 'react-native-reanimated';
-import { listarBandeja, listarEspacios } from '../api/espacios';
+import { listarBandeja, obtenerEspacio } from '../api/espacios';
 import { listarTareasProyecto, cambiarEstadoTarea } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
 import { formatFechaLimite } from '../lib/format';
+import { crearGuardaApertura } from '../lib/accionesProyecto';
+import { organizarTareas } from '../lib/jerarquiaTareas';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 import type { EstadoTarea, Tarea } from '../api/types';
@@ -29,6 +32,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { PrioridadBadge } from '../components/PrioridadBadge';
 
 type Ruta = RouteProp<RootStackParamList, 'Kanban'>;
+type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 const COLUMNAS: { clave: EstadoTarea; titulo: string; punto: string }[] = [
   { clave: 'PENDIENTE', titulo: 'Pendiente', punto: '#8A968E' },
@@ -54,7 +58,10 @@ export function KanbanScreen() {
   const proyectoId = params.proyectoId;
   const espacioId = params.espacioId;
   const queryClient = useQueryClient();
+  const navigation = useNavigation<Nav>();
   const { width } = useWindowDimensions();
+  // Un arrastre en curso no debe abrir el detalle al soltar.
+  const guardaApertura = useRef(crearGuardaApertura()).current;
 
   const colW = (width - PAD * 2 - GAP * 2) / 3;
   const cardW = colW - 12;
@@ -91,13 +98,13 @@ export function KanbanScreen() {
   const archivado = proyecto?.archivado === true;
 
   const espaciosQuery = useQuery({
-    queryKey: ['espacios'],
-    queryFn: listarEspacios,
-    enabled: modo === 'bandeja',
+    queryKey: ['espacio', espacioId],
+    queryFn: () => obtenerEspacio(espacioId!),
+    enabled: modo === 'bandeja' && !!espacioId,
   });
   const nombreEspacio =
     modo === 'bandeja'
-      ? espaciosQuery.data?.datos.find((e) => e.id === espacioId)?.nombre
+      ? espaciosQuery.data?.nombre
       : undefined;
 
   useEffect(() => {
@@ -107,7 +114,7 @@ export function KanbanScreen() {
   // Agrupa por estado (tareas raíz; las subtareas se distinguen por tareaPadreId y se ocultan aquí).
   const dataUpdatedAt = tareasQuery.dataUpdatedAt;
   const grouped = useMemo<Record<EstadoTarea, Tarea[]>>(() => {
-    const raiz = (tareasQuery.data?.datos ?? []).filter((t) => t.tareaPadreId === null);
+    const raiz = organizarTareas(tareasQuery.data?.datos ?? []).grupos.map((grupo) => grupo.padre);
     return {
       PENDIENTE: raiz.filter((t) => t.estado === 'PENDIENTE'),
       EN_CURSO: raiz.filter((t) => t.estado === 'EN_CURSO'),
@@ -151,7 +158,8 @@ export function KanbanScreen() {
 
   const iniciarArrastre = useCallback(
     (tarea: Tarea, origen: EstadoTarea, x: number, y: number) => {
-       
+      if (tarea.tareaPadreId !== null) return;
+      guardaApertura.iniciarArrastre(tarea.id);
       dragX.value = x;
        
       dragY.value = y;
@@ -182,6 +190,7 @@ export function KanbanScreen() {
 
   const finalizarArrastre = useCallback(
     (x: number) => {
+      guardaApertura.finalizarArrastre();
       const actual = dragTaskRef.current;
       dragTaskRef.current = null; // idempotente: onEnd y onFinalize disparan a la vez
       setDragTask(null);
@@ -199,7 +208,17 @@ export function KanbanScreen() {
       });
       cambiarEstado.mutate({ id: actual.tarea.id, estado: destino });
     },
-    [columnaEnX, cambiarEstado, fijarDestino, columns, dataUpdatedAt],
+    [columnaEnX, cambiarEstado, fijarDestino, columns, dataUpdatedAt, guardaApertura],
+  );
+
+  const abrirTarea = useCallback(
+    (tarea: Tarea) => {
+      if (!guardaApertura.puedeAbrir(tarea.id)) return;
+      navigation.navigate('TareaDetalle', { tareaId: tarea.id });
+    },
+    // guardaApertura/navigation son estables durante la pantalla.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigation],
   );
 
   const titulo = modo === 'bandeja' ? 'Kanban · Bandeja' : `Kanban · ${proyecto?.nombre ?? 'Proyecto'}`;
@@ -208,6 +227,21 @@ export function KanbanScreen() {
     : modo === 'bandeja' && nombreEspacio
       ? `${nombreEspacio} · mantén pulsada una tarjeta y arrástrala`
       : 'Mantén pulsada una tarjeta y arrástrala a otra columna';
+
+  const totalTarjetas = COLUMNAS.reduce((total, col) => total + columns[col.clave].length, 0);
+  const vacioReal = !tareasQuery.isLoading && !tareasQuery.isError && totalTarjetas === 0 && tareasQuery.data?.datos.length === 0;
+  const puedeCrear = archivado
+    ? false
+    : modo === 'proyecto'
+      ? !!proyectoId && detalleQuery.isSuccess
+      : !!espacioId;
+  const etiquetaCrear = modo === 'proyecto' ? 'Nueva tarea' : 'Tarea rápida · Bandeja';
+
+  const irACrear = () => {
+    if (!puedeCrear) return;
+    if (modo === 'proyecto') navigation.navigate('CrearTarea', { proyectoId: proyectoId! });
+    else navigation.navigate('TareaRapida', { espacioId });
+  };
 
   return (
     <View className="flex-1 bg-background">
@@ -231,8 +265,53 @@ export function KanbanScreen() {
           </Pressable>
         </View>
       ) : (
-        <View className="flex-1 flex-row px-3 pt-3" style={{ gap: GAP }}>
-          {COLUMNAS.map((col) => {
+        <>
+          <View className="px-4 pt-3">
+            <Text className="text-[12px] leading-4 text-text">
+              Solo tareas principales. Abre una tarjeta para consultar y editar sus subtareas.
+              {tareasQuery.data && (tareasQuery.data.meta.totalPaginas > 1 || (totalTarjetas === 0 && tareasQuery.data.datos.length > 0))
+                ? ' Vista parcial: puede haber padres fuera de la página cargada.' : ''}
+            </Text>
+            {tareasQuery.data && tareasQuery.data.meta.totalPaginas > 1 ? (
+              <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Tareas', modo === 'proyecto' ? { proyectoId } : { bandeja: true, espacioId })}
+                className="min-h-[48px] justify-center">
+                <Text className="text-[13px] font-semibold text-primary">Ver lista paginada</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {vacioReal ? (
+            <View className="mx-3 mt-3 rounded-2xl border border-secondary bg-white px-4 py-4">
+              <Text className="text-[15px] font-semibold text-text">
+                {modo === 'proyecto' ? 'Aún no hay tareas en este proyecto' : 'Tu Bandeja está vacía'}
+              </Text>
+              <Text className="mt-1 text-[13px] leading-5 text-text opacity-75">
+                {archivado
+                  ? 'Proyecto archivado: solo lectura.'
+                  : modo === 'proyecto'
+                    ? 'Crea la primera tarea: aparecerá en esta columna según su estado.'
+                    : 'Captura una idea con la tarea rápida y organízala después.'}
+              </Text>
+              {puedeCrear ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={etiquetaCrear}
+                  testID="kanban-vacio-crear"
+                  onPress={irACrear}
+                  className="mt-3 min-h-[48px] flex-row items-center justify-center gap-2 self-start rounded-xl border border-primary px-4 py-2.5 active:bg-secondary"
+                >
+                  <Ionicons
+                    name={modo === 'proyecto' ? 'add' : 'flash-outline'}
+                    size={18}
+                    color={colors.primary}
+                  />
+                  <Text className="text-[14px] font-semibold text-primary">{etiquetaCrear}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View className="flex-1 flex-row px-3 pt-3" style={{ gap: GAP }}>
+            {COLUMNAS.map((col) => {
             const tareas = columns[col.clave];
             const resaltada = destinoActivo === col.clave;
             return (
@@ -268,6 +347,7 @@ export function KanbanScreen() {
                         onIniciar={iniciarArrastre}
                         onMover={moverArrastre}
                         onFinalizar={finalizarArrastre}
+                        onAbrir={abrirTarea}
                       />
                     ),
                   )}
@@ -280,7 +360,8 @@ export function KanbanScreen() {
               </View>
             );
           })}
-        </View>
+          </View>
+        </>
       )}
 
       {/* Aviso de error flotante */}
@@ -317,9 +398,10 @@ type TarjetaArrastrableProps = {
   onIniciar: (tarea: Tarea, origen: EstadoTarea, x: number, y: number) => void;
   onMover: (x: number, y: number) => void;
   onFinalizar: (x: number) => void;
+  onAbrir: (tarea: Tarea) => void;
 };
 
-/** Tarjeta con gesto de arrastre (mantener pulsado). La posición absoluta viaja al overlay. */
+/** Tarjeta con gesto de arrastre (mantener pulsado) y toque corto para abrir. */
 function TarjetaArrastrable({
   tarea,
   origen,
@@ -328,6 +410,7 @@ function TarjetaArrastrable({
   onIniciar,
   onMover,
   onFinalizar,
+  onAbrir,
 }: TarjetaArrastrableProps) {
   const pan = Gesture.Pan()
     .activateAfterLongPress(220)
@@ -349,7 +432,16 @@ function TarjetaArrastrable({
   return (
     <GestureDetector gesture={pan}>
       <View style={{ width: ancho, height: ALTO_CARD }} className="mb-2">
-        <ContenidoTarjeta tarea={tarea} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Abrir tarea ${tarea.titulo}`}
+          accessibilityHint={deshabilitada ? undefined : 'Mantén pulsado para mover'}
+          testID={`kanban-tarea-${tarea.id}`}
+          onPress={() => onAbrir(tarea)}
+          style={{ flex: 1 }}
+        >
+          <ContenidoTarjeta tarea={tarea} />
+        </Pressable>
       </View>
     </GestureDetector>
   );

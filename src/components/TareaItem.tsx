@@ -1,32 +1,34 @@
 import { formatFechaLimite } from '../lib/format';
-import type { Tarea } from '../api/types';
+import type { EstadoTarea } from '../api/types';
+import type { FilaTarea } from '../lib/jerarquiaTareas';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { PrioridadBadge } from './PrioridadBadge';
 
-const ESTADO_SIGUIENTE: Record<Tarea['estado'], Tarea['estado']> = {
+const ESTADO_SIGUIENTE: Record<EstadoTarea, EstadoTarea> = {
   PENDIENTE: 'EN_CURSO',
   EN_CURSO: 'HECHA',
   HECHA: 'PENDIENTE',
 };
 
-const ESTADO_ICON: Record<Tarea['estado'], keyof typeof Ionicons.glyphMap> = {
+const ESTADO_ICON: Record<EstadoTarea, keyof typeof Ionicons.glyphMap> = {
   PENDIENTE: 'ellipse-outline',
   EN_CURSO: 'time-outline',
   HECHA: 'checkmark-circle',
 };
 
 type TareaItemProps = {
-  tarea: Tarea;
+  tarea: FilaTarea;
   /** Cambia el estado al siguiente (PENDIENTE → EN_CURSO → HECHA → PENDIENTE). */
-  onCambiarEstado: (tarea: Tarea, siguiente: Tarea['estado']) => void;
+  onCambiarEstado: (tarea: FilaTarea, siguiente: EstadoTarea) => void;
   /** Abre el detalle de la tarea (RF-12). Si se omite, la fila no es pulsable. */
-  onAbrir?: (tarea: Tarea) => void;
+  onAbrir?: (tarea: FilaTarea) => void;
+  soloLectura?: boolean;
 };
 
 /** Fila de tarea para listas: casilla de estado, título, metadatos y badge de vencida. */
-export function TareaItem({ tarea, onCambiarEstado, onAbrir }: TareaItemProps) {
+export function TareaItem({ tarea, onCambiarEstado, onAbrir, soloLectura = false }: TareaItemProps) {
   const hecha = tarea.estado === 'HECHA';
   return (
     <View
@@ -36,7 +38,8 @@ export function TareaItem({ tarea, onCambiarEstado, onAbrir }: TareaItemProps) {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Estado: ${etiquetaEstado(tarea.estado)}. Tocar para cambiar.`}
+        accessibilityLabel={`Estado de ${tarea.titulo}: ${etiquetaEstado(tarea.estado)}.${soloLectura ? ' Solo lectura.' : ' Tocar para cambiar.'}`}
+        disabled={soloLectura}
         hitSlop={8}
         onPress={() => onCambiarEstado(tarea, ESTADO_SIGUIENTE[tarea.estado])}
         className="pt-0.5"
@@ -86,7 +89,7 @@ export function TareaItem({ tarea, onCambiarEstado, onAbrir }: TareaItemProps) {
               <Text className="text-[11px] font-bold text-[#8C2F28]">Vencida</Text>
             </View>
           ) : null}
-          {tarea.subtareas > 0 ? (
+          {(tarea.subtareas ?? 0) > 0 ? (
             <View className="flex-row items-center gap-1">
               <Ionicons name="git-branch-outline" size={13} color="#5A6660" />
               <Text className="text-[12px] text-text opacity-75">
@@ -106,7 +109,7 @@ export function TareaItem({ tarea, onCambiarEstado, onAbrir }: TareaItemProps) {
   );
 }
 
-function etiquetaEstado(estado: Tarea['estado']): string {
+function etiquetaEstado(estado: EstadoTarea): string {
   switch (estado) {
     case 'PENDIENTE':
       return 'Pendiente';

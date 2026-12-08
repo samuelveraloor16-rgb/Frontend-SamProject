@@ -6,19 +6,20 @@ import {
   RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
-import { crearEspacio, listarEspacios, obtenerBandejaTotal } from '../api/espacios';
-import { mensajeDeError } from '../api/client';
+import { obtenerBandejaTotal } from '../api/espacios';
 import { colors } from '../theme/colors';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { PrincipalTabParamList, RootStackParamList } from '../navigation/types';
+import { TareaFab } from '../components/TareaFab';
+import { NombreEspacioForm } from '../components/NombreEspacioForm';
+import { useEspacios } from '../hooks/useEspacios';
 
 const ROL_LABEL: Record<string, string> = {
   ADMINISTRADOR: 'Administrador',
@@ -31,18 +32,21 @@ type TabNav = BottomTabNavigationProp<PrincipalTabParamList>;
 /**
  * Home autenticado (RF-05): solo datos reales del backend.
  * Lista los espacios del usuario con rol y total de miembros;
- * si no hay ninguno, ofrece crear uno.
+ * permite crear espacios aunque ya exista el personal.
  */
 export function HomeScreen() {
   const { usuario, cerrarSesion, aviso } = useAuth();
   const navigation = useNavigation<Nav>();
   const tabNavigation = useNavigation<TabNav>();
-  const queryClient = useQueryClient();
   const [cerrando, setCerrando] = useState(false);
+  const [creandoEspacio, setCreandoEspacio] = useState(false);
 
-  const espaciosQuery = useQuery({ queryKey: ['espacios'], queryFn: listarEspacios });
-  const espacios = espaciosQuery.data?.datos ?? [];
-  const espacioPersonal = espacios.find((e) => e.esPersonal) ?? null;
+  const espaciosQuery = useEspacios();
+  const espacios = espaciosQuery.espacios;
+  // El personal está en la primera página por contrato; cargar otra página no cambia el destino.
+  const espacioPersonal = (espaciosQuery.isSuccess || espaciosQuery.isFetchNextPageError) && !espaciosQuery.isRefetchError
+    ? espaciosQuery.data.pages[0]?.datos.find((e) => e.esPersonal) ?? null
+    : null;
 
   const bandejaQuery = useQuery({
     queryKey: ['bandeja-total', espacioPersonal?.id],
@@ -94,7 +98,8 @@ export function HomeScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 120 }}
         refreshControl={
           <RefreshControl
             refreshing={refrescando}
@@ -122,7 +127,7 @@ export function HomeScreen() {
           <Text className="text-[13px] font-semibold text-text opacity-70">Tus espacios</Text>
           {espacios.length > 0 ? (
             <Text className="text-[12px] text-text opacity-60">
-              {espacios.length} {espacios.length === 1 ? 'espacio' : 'espacios'}
+              {espacios.length} de {espaciosQuery.data?.pages[0]?.meta.total} espacios cargados
             </Text>
           ) : null}
         </View>
@@ -132,15 +137,10 @@ export function HomeScreen() {
             <ActivityIndicator color={colors.primary} />
             <Text className="mt-3 text-[14px] text-text">Cargando tus espacios…</Text>
           </View>
-        ) : espaciosQuery.isError ? (
+        ) : espaciosQuery.isError && !espaciosQuery.data ? (
           <TarjetaError
             mensaje="No pudimos cargar tus espacios. Revisa tu conexión."
             onReintentar={() => void espaciosQuery.refetch()}
-          />
-        ) : espacios.length === 0 ? (
-          <CrearEspacioCard
-            nombreSugerido={`Espacio de ${usuario.nombre}`}
-            onCreado={() => void queryClient.invalidateQueries({ queryKey: ['espacios'] })}
           />
         ) : (
           espacios.map((espacio) => (
@@ -171,6 +171,30 @@ export function HomeScreen() {
               <Ionicons name="chevron-forward" size={20} color={colors.primary} />
             </Pressable>
           ))
+        )}
+
+        {espaciosQuery.isError && espaciosQuery.data ? (
+          <TarjetaError mensaje="No pudimos actualizar todos los espacios. Los cargados siguen visibles."
+            onReintentar={() => {
+              if (espaciosQuery.isFetchNextPageError) void espaciosQuery.fetchNextPage();
+              else void espaciosQuery.refetch();
+            }} />
+        ) : null}
+        {espaciosQuery.hasNextPage ? (
+          <Pressable accessibilityRole="button" disabled={espaciosQuery.isFetching}
+            onPress={() => { if (!espaciosQuery.isFetching) void espaciosQuery.fetchNextPage(); }}
+            className="mb-3 min-h-[48px] items-center justify-center rounded-xl border border-secondary px-4 py-3">
+            {espaciosQuery.isFetchingNextPage ? <ActivityIndicator color={colors.primary} /> : <Text className="font-semibold text-primary">Cargar más espacios</Text>}
+          </Pressable>
+        ) : null}
+        {creandoEspacio ? (
+          <NombreEspacioForm key={usuario.id} onCerrar={() => setCreandoEspacio(false)} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Crear espacio de equipo" onPress={() => setCreandoEspacio(true)}
+            className="min-h-[48px] flex-row items-center justify-center gap-2 rounded-xl border border-secondary px-4 py-3">
+            <Ionicons name="add-circle-outline" size={22} color={colors.primary} />
+            <Text className="font-semibold text-primary">Crear espacio de equipo</Text>
+          </Pressable>
         )}
 
         {/* Acceso rápido a la Bandeja (pestaña principal) */}
@@ -217,61 +241,19 @@ export function HomeScreen() {
           </Text>
         </Pressable>
       </ScrollView>
-    </View>
-  );
-}
 
-/** Tarjeta de creación de espacio cuando la cuenta no tiene ninguno. */
-function CrearEspacioCard({
-  nombreSugerido,
-  onCreado,
-}: {
-  nombreSugerido: string;
-  onCreado: () => void;
-}) {
-  const [nombre, setNombre] = useState(nombreSugerido);
-  const crear = useMutation({
-    mutationFn: (n: string) => crearEspacio(n.trim()),
-    onSuccess: onCreado,
-  });
-  const valido = nombre.trim().length >= 2;
-
-  return (
-    <View className="rounded-2xl border border-secondary bg-white px-5 py-5">
-      <View className="flex-row items-center gap-3">
-        <View className="h-11 w-11 items-center justify-center rounded-xl bg-secondary">
-          <Ionicons name="add-circle-outline" size={24} color={colors.primary} />
-        </View>
-        <Text className="flex-1 text-[15px] font-semibold text-text">Aún no tienes un espacio</Text>
-      </View>
-      <Text className="mt-3 text-[13px] leading-5 text-text opacity-80">
-        Crea tu espacio para organizar proyectos y tareas. Serás su administrador.
-      </Text>
-      <TextInput
-        accessibilityLabel="Nombre del espacio"
-        value={nombre}
-        onChangeText={setNombre}
-        placeholder="Nombre del espacio"
-        placeholderTextColor="#8A968E"
-        maxLength={120}
-        className="mt-3 min-h-[48px] rounded-xl border border-secondary bg-background px-4 text-[15px] text-text"
+      {/* Tarea rápida en dos toques: abrir (1) + Guardar (2); destino personal visible. */}
+      <TareaFab
+        texto={espaciosQuery.isPending ? 'Cargando Bandeja…' : 'Tarea rápida · Bandeja'}
+        deshabilitado={!espacioPersonal?.id}
+        cargando={espaciosQuery.isPending}
+        testID="inicio-tarea-rapida"
+        ayuda="Abre una tarea rápida que se guardará en tu Bandeja de entrada"
+        onPress={() => {
+          if (!espacioPersonal?.id) return;
+          navigation.navigate('TareaRapida', { espacioId: espacioPersonal.id });
+        }}
       />
-      {crear.isError ? (
-        <Text className="mt-2 text-[13px] text-[#B3261E]">{mensajeDeError(crear.error)}</Text>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Crear espacio"
-        disabled={!valido || crear.isPending}
-        onPress={() => crear.mutate(nombre)}
-        className={`mt-3 items-center rounded-xl py-3 ${!valido || crear.isPending ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
-      >
-        {crear.isPending ? (
-          <ActivityIndicator color="#F7F8F5" />
-        ) : (
-          <Text className="text-[15px] font-semibold text-[#F7F8F5]">Crear mi espacio</Text>
-        )}
-      </Pressable>
     </View>
   );
 }

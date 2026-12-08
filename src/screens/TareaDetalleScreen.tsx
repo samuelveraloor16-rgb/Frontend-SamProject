@@ -30,14 +30,24 @@ import type { RootStackParamList } from '../navigation/types';
 import type { EstadoTarea, Etiqueta, PrioridadTarea, Proyecto, TareaDetalle } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { FormField } from '../components/FormField';
+import { FechaLimiteField } from '../components/FechaLimiteField';
 import { PickerModal } from '../components/PickerModal';
 import { PrioridadBadge, PRIORIDAD_ORDEN } from '../components/PrioridadBadge';
 import { formatFechaCorta } from '../lib/format';
+import { entradaAIso, isoAEntrada } from '../lib/fechaEntrada';
 import { ComentariosSection } from '../components/ComentariosSection';
 import { accesoComentariosDenegado, comentariosKey } from '../lib/comentariosLectura';
+import { clavesInvalidacionTrasEditarTarea } from '../lib/accionesProyecto';
+import { invalidarClaves } from '../lib/cacheTareas';
 
 type Ruta = RouteProp<RootStackParamList, 'TareaDetalle'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+type EdicionTarea = {
+  tareaId: string;
+  proyectoId: string;
+  espacioId?: string;
+  cambios: ActualizarTareaInput;
+};
 
 const PRIORIDAD_ETIQUETA: Record<PrioridadTarea, string> = {
   BAJA: 'Baja',
@@ -63,30 +73,6 @@ const ESTADO_ICON: Record<EstadoTarea, keyof typeof Ionicons.glyphMap> = {
   EN_CURSO: 'time-outline',
   HECHA: 'checkmark-circle',
 };
-
-/** ISO → «YYYY-MM-DD» (fecha UTC, coherente con formatFechaLimite). */
-function isoAEntrada(iso: string): string {
-  return iso.slice(0, 10);
-}
-
-/** «YYYY-MM-DD» → ISO UTC. null si el formato o la fecha no son válidos. */
-function entradaAIso(input: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim());
-  if (!m) return null;
-  const anio = Number(m[1]);
-  const mes = Number(m[2]);
-  const dia = Number(m[3]);
-  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
-  if (
-    Number.isNaN(fecha.getTime()) ||
-    fecha.getUTCFullYear() !== anio ||
-    fecha.getUTCMonth() !== mes - 1 ||
-    fecha.getUTCDate() !== dia
-  ) {
-    return null;
-  }
-  return fecha.toISOString();
-}
 
 /**
  * Detalle de tarea (RF-12): carga el detalle (GET /tareas/:id) y delega el
@@ -254,10 +240,13 @@ function DetalleContenido({
   };
 
   const guardar = useMutation({
-    mutationFn: () => actualizarTarea(tareaId, cambios),
-    onSuccess: () => {
-      invalidarRelacionadas();
-      setGuardadoVisible(true);
+    mutationFn: (edicion: EdicionTarea) => actualizarTarea(edicion.tareaId, edicion.cambios),
+    onSuccess: (_tareaActualizada, edicion) => {
+      // TanStack puede usar callbacks nuevos: el destino siempre es el capturado al enviar.
+      invalidarClaves(queryClient, clavesInvalidacionTrasEditarTarea(edicion));
+      if (edicion.tareaId === tareaId && edicion.proyectoId === tarea.proyectoId) {
+        setGuardadoVisible(true);
+      }
     },
   });
 
@@ -423,46 +412,20 @@ function DetalleContenido({
             <Ionicons name="chevron-down" size={18} color="#8A968E" />
           </Pressable>
 
-          <Text className="mb-1.5 text-[13px] font-semibold text-text">Fecha límite</Text>
-          <View className="mb-1 flex-row items-center gap-2">
-            <View className="min-h-[52px] flex-1 flex-row items-center gap-2 rounded-xl border border-[#D5DFD8] bg-white px-4">
-              <Ionicons name="calendar-outline" size={18} color="#5A6660" />
-              <TextInput
-                accessibilityLabel="Fecha límite en formato año-mes-día"
-                value={fechaLimite}
-                onChangeText={(t) => {
-                  setFechaLimite(t);
-                  guardar.reset();
-                }}
-                editable={!soloLectura}
-                placeholder="AAAA-MM-DD"
-                placeholderTextColor="#8A968E"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                className="min-h-[48px] flex-1 text-[16px] text-text"
-              />
-              {fechaLimite.length > 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Quitar fecha límite"
-                  hitSlop={8}
-                  disabled={soloLectura}
-                  onPress={() => setFechaLimite('')}
-                >
-                  <Ionicons name="close-circle" size={20} color="#8A968E" />
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
+          <FechaLimiteField
+            key={`${tareaId}:${tarea.proyectoId}`}
+            value={fechaLimite}
+            onChange={(value) => {
+              setFechaLimite(value);
+              guardar.reset();
+            }}
+            disabled={soloLectura || guardar.isPending}
+          />
           {fechaInvalida ? (
             <Text className="mb-3 text-[13px] leading-5 text-[#B3261E]">
               Usa el formato AAAA-MM-DD con una fecha válida (p. ej. 2026-12-01).
             </Text>
-          ) : (
-            <View className="mb-4" />
-          )}
+          ) : null}
 
           <Text className="mb-1.5 text-[13px] font-semibold text-text">Responsable</Text>
           <Pressable
@@ -541,7 +504,13 @@ function DetalleContenido({
                   setErrorTitulo('El título es obligatorio (máximo 200 caracteres).');
                   return;
                 }
-                guardar.mutate();
+                guardar.mutate({
+                  tareaId,
+                  proyectoId: tarea.proyectoId,
+                  // No asociar un proyecto anterior/en carga a la tarea actual.
+                  espacioId: proyecto?.id === tarea.proyectoId ? proyecto.espacioId : undefined,
+                  cambios,
+                });
               }}
               className={`min-h-[52px] flex-row items-center justify-center gap-2 rounded-2xl ${
                 !puedeGuardar || guardar.isPending ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'

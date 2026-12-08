@@ -11,8 +11,8 @@ import type {
   Tarea,
 } from './types';
 
-export function listarEspacios(): Promise<Paginated<Espacio>> {
-  return request<Paginated<Espacio>>('/espacios');
+export function listarEspacios(filtros: { page?: number; pageSize?: number } = {}): Promise<Paginated<Espacio>> {
+  return request<Paginated<Espacio>>(`/espacios${queryString(filtros)}`);
 }
 
 /** Crea un espacio de equipo; el creador queda ADMINISTRADOR. También crea su Bandeja. */
@@ -22,6 +22,11 @@ export function crearEspacio(nombre: string): Promise<Espacio> {
 
 export function obtenerEspacio(id: string): Promise<Espacio> {
   return request<Espacio>(`/espacios/${id}`);
+}
+
+/** Solo nombre; ADMINISTRADOR, también en el espacio personal (§2). */
+export function renombrarEspacio(id: string, nombre: string): Promise<Espacio> {
+  return request<Espacio>(`/espacios/${id}`, { method: 'PATCH', body: { nombre } });
 }
 
 /** Bandeja de entrada del espacio. Se pide pageSize=1: solo meta.total y meta.proyectoId. */

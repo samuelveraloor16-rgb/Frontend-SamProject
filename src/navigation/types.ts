@@ -30,12 +30,17 @@ export type RootStackParamList = {
   Tareas: { proyectoId?: string; espacioId?: string; bandeja?: boolean } | undefined;
   /** Detalle de tarea: ver y editar (RF-12). */
   TareaDetalle: { tareaId: string };
+  /**
+   * Alta contextual de tarea dentro de un proyecto (RF-09/RF-12).
+   * `proyectoId` es obligatorio: nunca se crea en la Bandeja desde aquí.
+   */
+  CrearTarea: { proyectoId: string };
   /** Tablero Kanban (RF-17). Mismos modos que Tareas. */
   Kanban: { proyectoId?: string; espacioId?: string; bandeja?: boolean } | undefined;
   /** Calendario del espacio (RF-18): vista mensual/semanal + tareas del día. */
   Calendario: { espacioId: string };
   /** Tarea rápida → Bandeja (RF-13). Sin espacioId: Bandeja del espacio personal. */
-  TareaRapida: { espacioId?: string } | undefined;
+  TareaRapida: { espacioId?: string; origen?: 'bandeja' } | undefined;
   /** Aceptación de invitación por token (RF-06). Enlace: samproject://invitar?token=... */
   AceptarInvitacion: { token?: string } | undefined;
 };

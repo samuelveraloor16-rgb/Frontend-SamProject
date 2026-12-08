@@ -56,6 +56,8 @@ export type CrearTareaInput = {
   prioridad?: 'BAJA' | 'MEDIA' | 'ALTA' | 'URGENTE';
   fechaLimite?: string;
   responsableId?: string;
+  /** IDs de etiquetas ya existentes en el espacio (el servidor valida). */
+  etiquetas?: string[];
 };
 
 export function crearTarea(proyectoId: string, input: CrearTareaInput): Promise<Tarea> {
