@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { IosAuthorizationStatus, AndroidImportance } from 'expo-notifications';
@@ -11,8 +12,10 @@ import { opaqueId } from './payload';
 import type { Proyecto, TareaDetalle } from '../api/types';
 
 const key = 'samproject.push.revocations.v1';
-// SDK58: StoreClient también incluye expo-dev-client. expoVersion identifica Expo Go.
-export const nativePushAvailable = () => (Platform.OS === 'android' || Platform.OS === 'ios') && Constants.expoVersion == null;
+// Android: misma detección nativa que usa expo-notifications para rechazar Expo Go.
+// expoVersion puede faltar; StoreClient también puede incluir development builds.
+export const nativePushAvailable = () => (Platform.OS === 'android' || Platform.OS === 'ios')
+  && Constants.expoVersion == null && !(Platform.OS === 'android' && isRunningInExpoGo());
 function allowed(p: Notifications.NotificationPermissionsStatus) {
   return Platform.OS === 'ios'
     ? p.ios?.status !== undefined && [IosAuthorizationStatus.AUTHORIZED, IosAuthorizationStatus.PROVISIONAL, IosAuthorizationStatus.EPHEMERAL].includes(p.ios.status)
