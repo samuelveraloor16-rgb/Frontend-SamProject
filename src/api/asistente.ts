@@ -1,13 +1,13 @@
-/** B1: transporte preparado, deliberadamente sin importación desde UI/Host.
- * CONTRATO_API §19 / frontera17B2. Sin historial, cuota local, retries ni logs.
- */
+/** Contrato §22.5.0 prevalece para Groq. Sin historial, cuota local, retries ni logs. */
 import { ApiRequestError, request } from './client';
 
 export interface ConsultaAsistente { pregunta: string }
 export interface RespuestaAsistente { respuesta: string }
+export const AVISO_GROQ_VERSION = 'groq-aviso-v1.0' as const;
+export type ConsultaGroq = ConsultaAsistente;
 export type TipoErrorAsistente = 'validacion' | 'no_autenticado' | 'no_encontrado'
   | 'desactivado' | 'limite' | 'no_disponible' | 'interno' | 'red'
-  | 'sesion_cambiada' | 'respuesta_invalida';
+  | 'sesion_cambiada' | 'respuesta_invalida' | 'consentimiento';
 
 /** Solo datos seguros: jamás conservar error/cause/body/headers crudos. */
 export class AsistenteRequestError extends ApiRequestError {
@@ -24,7 +24,9 @@ function falloSeguro(error: unknown): AsistenteRequestError {
     switch (error.statusCode) {
       case 400: return new AsistenteRequestError('validacion', 400, 'Bad Request', 'Argumentos no válidos');
       case 401: return new AsistenteRequestError('no_autenticado', 401, 'Unauthorized', 'Autenticación requerida');
-      case 403: return new AsistenteRequestError('desactivado', 403, 'Forbidden', 'Asistente desactivado');
+      case 403: return error.mensajes.length === 1 && error.mensajes[0] === 'Consentimiento del asistente requerido'
+        ? new AsistenteRequestError('consentimiento', 403, 'Forbidden', 'Consentimiento del asistente requerido')
+        : new AsistenteRequestError('desactivado', 403, 'Forbidden', 'Asistente desactivado');
       case 404: return new AsistenteRequestError('no_encontrado', 404, 'Not Found', 'Recurso no encontrado');
       // No distinguir cuota diaria de throttle por mensajes del servidor.
       case 429: return new AsistenteRequestError('limite', 429, 'Too Many Requests',
@@ -39,11 +41,38 @@ function falloSeguro(error: unknown): AsistenteRequestError {
   return new AsistenteRequestError('respuesta_invalida', 502, 'InvalidResponse', 'El servidor devolvió una respuesta inesperada.');
 }
 
-/** Una llamada explícita = un POST. No montar aún en acciones/compositor/Host.
+/** B1 histórico para arnés aislado: la UI activa usa exclusivamente consultarAsistenteGroq.
  * La sesión global y su invalidación401 son exclusivamente las de request().
  * Cancelar/perder respuesta no implica reembolso ni autoriza replay automático.
  */
 export async function consultarAsistente(proyectoId: string, consulta: ConsultaAsistente,
+  signal?: AbortSignal): Promise<RespuestaAsistente> {
+  return enviarConsulta(proyectoId, consulta, { pregunta: consulta?.pregunta }, signal);
+}
+
+/** Producción LAN: consentimiento gestionado por el servidor, sin aceptación en el body. */
+export async function consultarAsistenteGroq(proyectoId: string, consulta: ConsultaGroq,
+  signal?: AbortSignal): Promise<RespuestaAsistente> {
+  return enviarConsulta(proyectoId, consulta, { pregunta: consulta?.pregunta }, signal);
+}
+
+export interface ConsentimientoAsistente { version: typeof AVISO_GROQ_VERSION; aceptado: boolean }
+async function consentimiento(method: 'GET' | 'POST' | 'DELETE', signal?: AbortSignal): Promise<ConsentimientoAsistente> {
+  try {
+    const value = await request<unknown>('/asistente/consentimiento', {
+      method, signal, headers: { 'Cache-Control': 'no-store' },
+      ...(method === 'POST' ? { body: { version: AVISO_GROQ_VERSION } } : {}),
+    });
+    if (!registro(value) || Object.keys(value).length !== 2 || value.version !== AVISO_GROQ_VERSION
+      || typeof value.aceptado !== 'boolean') throw new AsistenteRequestError('respuesta_invalida', 502, 'InvalidResponse', 'No se pudo verificar la versión del aviso.');
+    return value as unknown as ConsentimientoAsistente;
+  } catch (error) { throw falloSeguro(error); }
+}
+export const obtenerConsentimientoAsistente = (signal?: AbortSignal) => consentimiento('GET', signal);
+export const aceptarConsentimientoAsistente = (signal?: AbortSignal) => consentimiento('POST', signal);
+export const retirarConsentimientoAsistente = (signal?: AbortSignal) => consentimiento('DELETE', signal);
+
+async function enviarConsulta(proyectoId: string, consulta: ConsultaAsistente, body: ConsultaAsistente | ConsultaGroq,
   signal?: AbortSignal): Promise<RespuestaAsistente> {
   if (typeof proyectoId !== 'string' || !proyectoId || !consulta
     || typeof consulta.pregunta !== 'string' || !consulta.pregunta.trim() || consulta.pregunta.length > 2000) {
@@ -51,7 +80,7 @@ export async function consultarAsistente(proyectoId: string, consulta: ConsultaA
   }
   try {
     const result = await request<unknown>(`/proyectos/${encodeURIComponent(proyectoId)}/asistente/consultas`, {
-      method: 'POST', body: { pregunta: consulta.pregunta }, signal,
+      method: 'POST', body, signal,
       headers: { 'Cache-Control': 'no-store' },
     });
     if (!result || typeof result !== 'object' || Array.isArray(result)
@@ -69,4 +98,40 @@ export async function consultarAsistente(proyectoId: string, consulta: ConsultaA
     }
     throw falloSeguro(error);
   }
+}
+
+export interface ConsumoAsistente {
+  version: 'groq-por-llamada-v2' | 'local-freemium-v1'; unidad: 'tokens_proveedor';
+  diaUTC: string; refillEn: string; proveedorActivo: boolean; invocacionDisponible: boolean;
+  motivo: string; politicaComercialRatificada: boolean;
+  consultas: { limite: number; consumidas: number; saldoEfectivo: number };
+  tokens: { limiteUsuarioDia: number; cargadosOReservados: number; realesConfirmados: number;
+    totalReal: number | null; incertidumbre: boolean; pendientesOInciertas?: number };
+  porInvocacion: { maxProviderRoundtrips: number; deadlineMs: number; inputPorLlamada: number;
+    outputPorLlamada: number; inputPorConsulta: number; outputPorConsulta: number;
+    reservaMinimaAdmision?: number; saldoEsAdmisionInicial?: boolean };
+}
+const registro = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const entero = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+/** Lectura propia, sin selectores de identidad ni egreso a proveedor. No inventar defaults. */
+export async function obtenerConsumoAsistente(signal?: AbortSignal): Promise<ConsumoAsistente> {
+  try {
+    const v = await request<unknown>('/asistente/consumo', { signal, headers: { 'Cache-Control': 'no-store' } });
+    if (!registro(v) || !['groq-por-llamada-v2', 'local-freemium-v1'].includes(v.version as string)
+      || v.unidad !== 'tokens_proveedor' || typeof v.diaUTC !== 'string' || typeof v.refillEn !== 'string'
+      || typeof v.proveedorActivo !== 'boolean' || typeof v.invocacionDisponible !== 'boolean'
+      || typeof v.motivo !== 'string' || typeof v.politicaComercialRatificada !== 'boolean'
+      || !registro(v.consultas) || !['limite', 'consumidas', 'saldoEfectivo'].every(k => entero((v.consultas as Record<string, unknown>)[k]))
+      || !registro(v.tokens) || !['limiteUsuarioDia', 'cargadosOReservados', 'realesConfirmados'].every(k => entero((v.tokens as Record<string, unknown>)[k]))
+      || !(v.tokens.totalReal === null || entero(v.tokens.totalReal)) || typeof v.tokens.incertidumbre !== 'boolean'
+      || !registro(v.porInvocacion) || !['maxProviderRoundtrips', 'deadlineMs', 'inputPorLlamada', 'outputPorLlamada', 'inputPorConsulta', 'outputPorConsulta']
+        .every(k => entero((v.porInvocacion as Record<string, unknown>)[k]))
+      || (v.version === 'groq-por-llamada-v2' && (!['PROVEEDOR_OFF', 'PRESUPUESTO_AGOTADO', 'ADMISION_LOCAL_POSIBLE', 'ADMISION_LOCAL_NO_DISPONIBLE'].includes(v.motivo)
+        || v.politicaComercialRatificada !== false || !entero(v.tokens.pendientesOInciertas)
+        || !entero(v.porInvocacion.reservaMinimaAdmision) || v.porInvocacion.saldoEsAdmisionInicial !== true))) {
+      throw new AsistenteRequestError('respuesta_invalida', 502, 'InvalidResponse', 'No se pudo verificar el consumo.');
+    }
+    return v as unknown as ConsumoAsistente;
+  } catch (error) { throw falloSeguro(error); }
 }

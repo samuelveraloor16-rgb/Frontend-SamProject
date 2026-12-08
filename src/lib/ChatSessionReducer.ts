@@ -6,7 +6,7 @@ export type ChatContext = Readonly<{
   usuarioId: string; proyectoId: string; generation: number; tokenVersion: number;
 }>;
 export type ChatOperation = Readonly<{ session: bigint; operation: bigint }>;
-export type ChatError = 'conexion' | 'no-disponible' | 'limite' | 'solicitud';
+export type ChatError = 'conexion' | 'no-disponible' | 'limite' | 'solicitud' | 'validacion' | 'permisos' | 'proyecto';
 export type ChatMessage = Readonly<
   { tipo: 'pregunta' | 'respuesta'; texto: string } |
   { tipo: 'error'; codigo: ChatError; texto: string }
@@ -34,10 +34,13 @@ export type ChatTransition = Readonly<{
   resultado: 'aplicado' | 'ignorado' | 'invalido' | 'ocupado';
 }>;
 const errors: Readonly<Record<ChatError, string>> = Object.freeze({
-  conexion: 'No se pudo completar la consulta. Revisa tu conexión.',
-  'no-disponible': 'Servicio no disponible.',
-  limite: 'Límite de consultas del asistente alcanzado.',
-  solicitud: 'No se pudo completar la solicitud.',
+  conexion: 'No se pudo confirmar la respuesta. Revisa tu conexión. El intento puede haber consumido cuota; no se reenviará automáticamente.',
+  'no-disponible': 'El asistente no está disponible por ahora. Puedes seguir usando el proyecto. El intento puede haber consumido cuota; no se reenviará automáticamente.',
+  limite: 'Las consultas están limitadas por cuota, frecuencia o espera de seguridad. Revisa el consumo y espera antes de enviar otra consulta.',
+  solicitud: 'No se pudo obtener una respuesta. El intento puede haber consumido cuota; no se reenviará automáticamente.',
+  validacion: 'No se pudo procesar la consulta. Revisa la pregunta (máximo 2000 unidades de texto). El intento puede haber consumido cuota; no se reenviará automáticamente.',
+  permisos: 'El asistente está desactivado o no tienes permiso para consultarlo.',
+  proyecto: 'El proyecto no está disponible o ya no tienes acceso.',
 });
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const validContext = (c: ChatContext | null): c is ChatContext => !!c && text(c.usuarioId) && text(c.proyectoId)

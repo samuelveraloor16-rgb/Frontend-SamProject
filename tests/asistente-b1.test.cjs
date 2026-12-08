@@ -153,15 +153,18 @@ test('404 de inexistente/ajeno/eliminado es indistinguible para consumidor', asy
   }
   assert.equal(new Set(outputs).size, 1);
 });
-test('evidencia estática B1: cliente no importado por UI/Host; compositor/envío siguen deshabilitados', () => {
+test('B1 histórico no usado por UI: integración activa exclusiva Groq y preview inerte', () => {
   function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory()
     ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]); }
   const imports = walk('src').filter(f => /\.tsx?$/.test(f) && !f.endsWith(path.join('api', 'asistente.ts')))
     .filter(f => /(?:from\s*|require\s*\(|import\s*\()\s*['"][^'"]*\/asistente['"]/.test(fs.readFileSync(f, 'utf8')));
-  assert.deepEqual(imports, []);
+  assert.deepEqual(imports.sort(), [path.join('src', 'components', 'ChatComposer.tsx'), path.join('src', 'lib', 'ChatSubmission.ts')].sort());
   const screen = fs.readFileSync('src/screens/ChatScreen.tsx', 'utf8');
   const composer = fs.readFileSync('src/components/ChatDisabledComposer.tsx', 'utf8');
-  assert.match(screen, /ChatDisabledComposer/);
+  assert.match(screen, /ChatComposer/);
+  const active = fs.readFileSync('src/components/ChatComposer.tsx', 'utf8');
+  assert.match(active, /consultarAsistenteGroq\(project, body, signal\)/);
+  assert.doesNotMatch(active, /consultarAsistente\(/);
   assert.match(composer, /editable=\{false\}/); assert.match(composer, /disabled/);
   assert.doesNotMatch(composer, /onPress|onSubmitEditing/);
 });

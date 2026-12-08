@@ -35,6 +35,7 @@ function fixture() {
   };
   const jsx = (type, props) => typeof type === 'function' ? type(props) : { type, props };
   const navigation = { goBack: () => { focused = false; } };
+  const queryClient = { invalidateQueries: async () => {} };
   function load(file) {
     file = path.resolve(file);
     if (modules.has(file)) return modules.get(file);
@@ -46,7 +47,11 @@ function fixture() {
       if (name === 'react') return react;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
       if (name === 'react-native') return { ...Object.fromEntries(
-        ['View', 'Text', 'TextInput', 'Pressable', 'ScrollView'].map(x => [x, x])), StyleSheet: { create: x => x } };
+         ['View', 'Text', 'Image', 'TextInput', 'Pressable', 'ScrollView', 'KeyboardAvoidingView'].map(x => [x, x])), Platform: { OS: 'android' }, StyleSheet: { create: x => x } };
+       if (name.endsWith('/assets/Logo.png')) return 1;
+       if (name === '@tanstack/react-query') return { useQueryClient: () => queryClient };
+       // Límite de esta suite: pantalla/acceso. El compositor real se prueba en chat-groq-component.
+       if (name.endsWith('/ChatComposer')) return { ChatComposer: props => ({ type: 'ChatComposer', props }) };
       if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView' };
       if (name === '@react-navigation/native') return {
         useFocusEffect: fn => { candidate = fn; }, useIsFocused: () => focused,
@@ -138,17 +143,14 @@ for (const failure of ['denegado', 'deshabilitado', 'malformado', 'error-espacio
     assert.equal(f.host.getSnapshot().context, null); f.unmount();
   });
 }
-test('confirmación real seguida de nombre fresco: campo disabled sin callbacks ni transporte IA', async () => {
+test('confirmación real seguida de nombre fresco monta compositor del contexto vigente', async () => {
   const f = fixture(); f.render(); const tree = await confirm(f);
   assert.match(text(tree), /Nombre autorizado A/);
-  assert.match(text(tree), /Aún no hay mensajes/);
-  assert.match(text(tree), /asistente no está disponible/);
-  const input = nodes(tree).find(n => n.type === 'TextInput');
-  assert.equal(input.props.editable, false); assert.equal(input.props.showSoftInputOnFocus, false);
-  assert.equal(input.props.accessibilityState.disabled, true); assert.equal(input.props.value, '');
-  assert.ok(!Object.keys(input.props).some(k => /^on[A-Z]/.test(k)));
-  const send = nodes(tree).find(n => n.props?.accessibilityLabel === 'Enviar consulta');
-  assert.equal(send.props.disabled, true); assert.equal(send.props.onPress, undefined);
+  assert.match(text(tree), /Escribe una pregunta sobre este proyecto/);
+  const composer = nodes(tree).find(n => n.type === 'ChatComposer');
+  assert.equal(composer.props.host, f.host);
+  assert.equal(composer.props.context.proyectoId, 'A');
+  assert.equal(composer.props.session, f.host.getSnapshot().session);
   assert.deepEqual(f.calls.map(c => c.url), ['/proyectos/A', '/espacios/E', '/proyectos/A']);
   assert.equal(f.host.getSnapshot().messages.length, 0); f.unmount();
 });
@@ -246,3 +248,13 @@ test('respuesta T1 tras cierre/reapertura es invisible y no retira historial T2'
   const copy = text(f.render()); assert.match(copy, /Respuesta actual/);
   assert.doesNotMatch(copy, /Turno anterior|Respuesta obsoleta/); f.unmount();
 });
+for (const status of [403, 404]) {
+  test(`POST ${status} notificado por compositor retira historial y presenta error seguro`, async () => {
+    const f = fixture(); f.render(); await confirm(f);
+    const command = f.host.preguntar('Contenido protegido'); f.host.respuesta(command, 'Respuesta protegida');
+    nodes(f.render()).find(n => n.type === 'ChatComposer').props.onDenied(status);
+    const tree = f.render(); hidden(tree); assert.equal(f.host.getSnapshot().messages.length, 0);
+    assert.match(text(tree), status === 403 ? /desactivado o no tienes permisos/ : /proyecto no está disponible/);
+    assert.doesNotMatch(text(tree), /Contenido protegido|Respuesta protegida/); f.unmount();
+  });
+}
