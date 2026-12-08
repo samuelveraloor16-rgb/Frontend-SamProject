@@ -42,3 +42,41 @@ yarn-error.*
 
 # entorno local (nunca commitear)
 .env
+
+# Secretos y configuracion privada; conservar solo plantillas revisadas
+.env.*
+!.env.example
+*.pfx
+*.keystore
+*.crt
+*.cer
+*.dpapi
+*.blob
+secrets/
+.secrets/
+pg-secrets.cjs
+credentials.json
+service-account*.json
+
+# Artefactos, respaldos y runtime local; no fuentes ni fixtures
+.artifacts/
+.expo*/
+build/
+coverage/
+.cache/
+.vite/
+.turbo/
+tmp/
+temp/
+backups/
+*.backup
+*.bak
+*.tmp
+*.temp
+*.log
+*.log.*
+Python/
+.venv/
+venv/
+__pycache__/
+*.pyc
