@@ -140,13 +140,21 @@ for (const status of [400, 401, 403, 404, 429, 500, 503]) {
     if (status === 503) assert.match(f.host.getSnapshot().messages.at(-1).texto, /puede haber consumido cuota/);
   });
 }
-test('Retry-After vigente impide nuevos envíos explícitos sin inventar causa', async () => {
+test('Retry-After de throttling compartido impide nuevos envíos explícitos', async () => {
   const f = fixture(); await f.controller.abrirAviso('primera');
   const p = f.controller.aceptarYEnviar(); await tick();
-  f.calls[0].resolve(response(429, {}, '75')); await p;
+  f.calls[0].resolve(response(429, { error: 'ThrottlerException' }, '75')); await p;
   assert.equal(await f.controller.abrirAviso('segunda'), false);
   assert.equal(f.calls.length, 1);
   assert.ok(f.controller.getSnapshot().waitSeconds > 0);
+});
+test('429 de negocio ambiguo no bloquea consultas locales por Retry-After remoto posible', async () => {
+  const f = fixture(); await f.controller.abrirAviso('primera');
+  const p = f.controller.aceptarYEnviar(); await tick();
+  f.calls[0].resolve(response(429, { error: 'Too Many Requests' }, '75')); await p;
+  const next = f.controller.abrirAviso('segunda'); await tick();
+  assert.equal(f.calls.length, 2);
+  f.calls[1].resolve(response(200, { respuesta: 'Respuesta local.' })); await next;
 });
 for (const event of ['proyecto', 'ABA', 'blur', 'logout', 'cuenta']) {
   test(`${event} durante POST descarta callbacks y no hereda historial ni aceptación`, async () => {
@@ -202,6 +210,19 @@ test('GET propio v2 exacto sin query/body; saldo y tokens no recalculados', asyn
   assert.equal(c.url, 'https://fixture.invalid/api/v1/asistente/consumo'); assert.equal(c.options.method, 'GET');
   assert.equal(c.options.body, undefined); assert.equal(c.options.headers.Authorization, 'Bearer synthetic-jwt');
   c.resolve(response(200, dto)); assert.deepEqual(JSON.parse(JSON.stringify(await p)), dto);
+});
+test('DTO extendido conserva razones desconocidas sin inferir valores', async () => {
+  const f = fixture(), dto = consumption();
+  dto.disponibilidad = { alcance: 'ADMISION_NO_AUTORIZACION', local: { saldoConsultas: 6, admisiblePorCuota: true },
+    remota: { admisible: false, motivos: ['CUARENTENA', 'FUTURO'] } };
+  const p = f.api.obtenerConsumoAsistente(); f.calls[0].resolve(response(200, dto));
+  const got = await p; assert.equal(got.disponibilidad.local.saldoConsultas, 6);
+  assert.deepEqual(Array.from(got.disponibilidad.remota.motivos), ['CUARENTENA', 'FUTURO']);
+});
+test('extensión malformada se descarta sin perder el consumo histórico', async () => {
+  const f = fixture(), dto = consumption(); dto.disponibilidad = { local: { saldoConsultas: 0 } };
+  const p = f.api.obtenerConsumoAsistente(); f.calls[0].resolve(response(200, dto));
+  const got = await p; assert.equal(got.disponibilidad, undefined); assert.equal(got.consultas.consumidas, 1);
 });
 test('DTO legacy preservado sin suponer campos v2', async () => {
   const f = fixture(), dto = consumption(); dto.version = 'local-freemium-v1';

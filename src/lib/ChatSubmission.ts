@@ -115,7 +115,9 @@ export class ChatSubmission {
         if (applied && this.valid()) {
           if (error instanceof AsistenteRequestError && error.statusCode === 429) {
             const seconds = error.retryAfterSeconds;
-            this.retryAfterUntil = seconds !== null && seconds > 0 ? Date.now() + seconds * 1000 : 0;
+            // Solo la clase HTTP de throttling identifica un límite compartido. El 429 de
+            // negocio también puede ser presupuesto remoto; un GET posterior no lo correlaciona.
+            this.retryAfterUntil = error.limiteCompartido && seconds !== null && seconds > 0 ? Date.now() + seconds * 1000 : 0;
             this.update({ waitSeconds: seconds });
           }
           if (tipo === 'desactivado' || tipo === 'no_encontrado') this.d.denied(tipo === 'desactivado' ? 403 : 404);

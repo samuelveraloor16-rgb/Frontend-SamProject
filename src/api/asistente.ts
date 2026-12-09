@@ -12,7 +12,8 @@ export type TipoErrorAsistente = 'validacion' | 'no_autenticado' | 'no_encontrad
 /** Solo datos seguros: jamás conservar error/cause/body/headers crudos. */
 export class AsistenteRequestError extends ApiRequestError {
   constructor(readonly tipo: TipoErrorAsistente, status: number, error: string,
-    mensaje: string, retryAfterSeconds: number | null = null) {
+    mensaje: string, retryAfterSeconds: number | null = null,
+    readonly limiteCompartido = false) {
     super(status, error, [mensaje], retryAfterSeconds);
     this.name = 'AsistenteRequestError';
   }
@@ -30,7 +31,8 @@ function falloSeguro(error: unknown): AsistenteRequestError {
       case 404: return new AsistenteRequestError('no_encontrado', 404, 'Not Found', 'Recurso no encontrado');
       // No distinguir cuota diaria de throttle por mensajes del servidor.
       case 429: return new AsistenteRequestError('limite', 429, 'Too Many Requests',
-        'Límite de consultas alcanzado. Espera antes de volver a intentarlo.', error.retryAfterSeconds);
+        'Límite de consultas alcanzado. Espera antes de volver a intentarlo.', error.retryAfterSeconds,
+        error.error === 'ThrottlerException');
       case 503: return new AsistenteRequestError('no_disponible', 503, 'Service Unavailable', 'Servicio no disponible');
       case 500: return new AsistenteRequestError('interno', 500, 'Internal Server Error', 'No se pudo completar la solicitud');
       case 0: return error.error === 'SessionChanged'
@@ -119,6 +121,8 @@ export interface ConsumoAsistente {
   porInvocacion: { maxProviderRoundtrips: number; deadlineMs: number; inputPorLlamada: number;
     outputPorLlamada: number; inputPorConsulta: number; outputPorConsulta: number;
     reservaMinimaAdmision?: number; saldoEsAdmisionInicial?: boolean };
+  disponibilidad?: { alcance: 'ADMISION_NO_AUTORIZACION'; local: { saldoConsultas: number; admisiblePorCuota: boolean };
+    remota: { admisible: boolean; motivos: string[] } };
 }
 const registro = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -140,6 +144,15 @@ export async function obtenerConsumoAsistente(signal?: AbortSignal): Promise<Con
         || v.politicaComercialRatificada !== false || !entero(v.tokens.pendientesOInciertas)
         || !entero(v.porInvocacion.reservaMinimaAdmision) || v.porInvocacion.saldoEsAdmisionInicial !== true))) {
       throw new AsistenteRequestError('respuesta_invalida', 502, 'InvalidResponse', 'No se pudo verificar el consumo.');
+    }
+    // Una extensión ausente o mal formada no invalida el DTO histórico ni inventa disponibilidad.
+    const d = v.disponibilidad;
+    if (v.version !== 'groq-por-llamada-v2' || !registro(d) || d.alcance !== 'ADMISION_NO_AUTORIZACION'
+      || !registro(d.local) || !entero(d.local.saldoConsultas) || typeof d.local.admisiblePorCuota !== 'boolean'
+      || !registro(d.remota) || typeof d.remota.admisible !== 'boolean' || !Array.isArray(d.remota.motivos)
+      || !d.remota.motivos.every((x: unknown) => typeof x === 'string')) {
+      const { disponibilidad: _ignored, ...historico } = v;
+      return historico as unknown as ConsumoAsistente;
     }
     return v as unknown as ConsumoAsistente;
   } catch (error) { throw falloSeguro(error); }

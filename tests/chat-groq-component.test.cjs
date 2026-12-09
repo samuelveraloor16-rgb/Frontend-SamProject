@@ -6,14 +6,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function fixture({ provider = true, available = true, getFails = false, legacy = false } = {}) {
+function fixture({ provider = true, available = true, getFails = false, legacy = false, availability } = {}) {
   let cursor = 0, effects = [], states = [], memos = [], pending = [], focusCallback, closed = false;
   const posts = [], gets = [], consentCalls = [], queryOptions = [], records = new Map(); let fail = getFails, accepted = false;
   const context = { usuarioId: 'u', generation: 1, tokenVersion: 1, proyectoId: 'A' };
   const auth = { esSesionActual: () => !closed, capturarSesion: () => context, subscribeSesion: () => () => {} };
   const dto = { version: legacy ? 'local-freemium-v1' : 'groq-por-llamada-v2', diaUTC: '2026-12-08', refillEn: '2026-12-09T00:00:00.000Z',
     proveedorActivo: provider, invocacionDisponible: available, consultas: { consumidas: 3, limite: 10, saldoEfectivo: 2 },
-    tokens: { cargadosOReservados: 5000, realesConfirmados: 1200, incertidumbre: true } };
+    tokens: { cargadosOReservados: 5000, realesConfirmados: 1200, incertidumbre: true }, ...(availability ? { disponibilidad: availability } : {}) };
   class AsistenteRequestError extends Error { constructor(tipo, statusCode) { super('safe'); this.tipo = tipo; this.statusCode = statusCode; } }
   const api = { AVISO_GROQ_VERSION: 'groq-aviso-v1.0', AsistenteRequestError,
     obtenerConsumoAsistente: async () => { gets.push({}); if (fail) throw Error('SECRET'); return dto; },
@@ -103,6 +103,20 @@ for (const options of [{ provider: false }, { available: false }]) {
     assert.equal(send(tree).props.disabled, false); assert.match(text(tree), /Algunas consultas pueden no estar disponibles/);
     send(tree).props.onPress(); await f.settle(); assert.equal(modalAt(f.render(), 1).props.visible, true);
     assert.equal(f.posts.length, 0); f.cleanup();
+  });
+}
+const availability = (local, motivos) => ({ alcance: 'ADMISION_NO_AUTORIZACION', local: { saldoConsultas: local ? 6 : 0, admisiblePorCuota: local }, remota: { admisible: false, motivos } });
+test('cuota compartida agotada bloquea envío y permite actualizar el snapshot', async () => {
+  const f = fixture({ available: false, availability: availability(false, ['CONSULTAS_DIARIAS']) }); await mount(f);
+  const tree = draft(f); assert.equal(send(tree).props.disabled, true);
+  assert.match(text(tree), /límite diario de consultas/); send(tree).props.onPress();
+  assert.equal(f.posts.length, 0); f.cleanup();
+});
+for (const [motivo, esperado] of [['CUARENTENA', /espera de seguridad/], ['RETRY_AFTER_REMOTO', /espera indicada para el proveedor/], ['RPM', /límite temporal/], ['TOKENS_USUARIO', /Presupuesto de tokens/], ['TOKENS_GLOBAL', /Presupuesto compartido/], ['NUEVO_MOTIVO', /motivo no se reconoce/], ['__proto__', /motivo no se reconoce/]]) {
+  test(`restricción remota ${motivo} no bloquea locales`, async () => {
+    const f = fixture({ available: false, availability: availability(true, [motivo]) }); await mount(f);
+    const tree = draft(f); assert.equal(send(tree).props.disabled, false); assert.match(text(tree), esperado);
+    assert.match(text(tree), /última lectura/); f.cleanup();
   });
 }
 test('legacy cambia etiqueta sin atribuir semántica admisión v2', async () => {

@@ -15,6 +15,22 @@ const buttonStyle = { minHeight: 48, padding: 12, borderRadius: 8, justifyConten
 const idle: SubmissionState = { phase: 'idle', completed: 0, waitSeconds: null, consent: null, message: '' };
 const noSubscribe = () => () => {};
 const idleSnapshot = () => idle;
+const motivosRemotos: Readonly<Record<string, string>> = {
+  CONSULTAS_DIARIAS: 'Límite diario de consultas alcanzado.',
+  TOKENS_USUARIO: 'Presupuesto de tokens de tu cuenta insuficiente para una admisión inicial.',
+  TOKENS_GLOBAL: 'Presupuesto compartido insuficiente para una admisión inicial.',
+  EGRESO_DESACTIVADO: 'El envío al proveedor está deshabilitado.',
+  CONCURRENCIA: 'Hay una restricción de consultas simultáneas al proveedor.',
+  CUARENTENA: 'Hay una espera de seguridad para consultas al proveedor.',
+  RETRY_AFTER_REMOTO: 'Hay una espera indicada para el proveedor.',
+  RESTRICCION_REMOTA_SIN_PLAZO: 'Hay una restricción al proveedor sin plazo verificable.',
+  CUARENTENA_O_RETRY_AFTER: 'Hay una espera de seguridad o restricción del proveedor.',
+  RPM: 'Se alcanzó un límite temporal de solicitudes al proveedor.',
+  RPD: 'Se alcanzó un límite diario de solicitudes al proveedor.',
+  TPM: 'Se alcanzó un límite temporal de tokens del proveedor.',
+  TPD: 'Se alcanzó un límite diario de tokens del proveedor.',
+  ESTADO_ADMISION_NO_VERIFICABLE: 'No se pudo verificar la admisión al proveedor.',
+};
 
 /** Se monta solo con proyecto autorizado; key=sesión local, sin borrador ni aviso heredados. */
 export function ChatComposer({ host, context, session, onDenied, children }: {
@@ -75,6 +91,8 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
   const busy = !submission || state.phase !== 'idle';
   // Este snapshot solo describe el proveedor; las consultas directas no dependen de él.
   const remoteUnavailable = !!value && (!value.proveedorActivo || !value.invocacionDisponible);
+  const disponibilidad = consumption.isError ? undefined : value?.disponibilidad;
+  const cuotaAgotada = disponibilidad?.local.admisiblePorCuota === false;
   const invalid = !draft.trim() || draft.length > 2000;
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }}>
@@ -89,18 +107,19 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       {children}
     </ScrollView>
     {!!state.message && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>{state.message}</Text>}
-    {remoteUnavailable && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>Algunas consultas pueden no estar disponibles por ahora. Puedes intentar una pregunta; cada intento admitido puede consumir cuota.</Text>}
-    {state.waitSeconds !== null && <Text style={{ ...textStyle, paddingHorizontal: 16 }}>Espera indicada por el servidor: {state.waitSeconds} segundos desde la última comprobación. No se reenviará automáticamente.</Text>}
+    {cuotaAgotada ? <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>La última lectura indica que se alcanzó el límite diario de consultas. Actualiza el consumo en Configuración para comprobarlo de nuevo.</Text>
+      : remoteUnavailable && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>Algunas consultas pueden no estar disponibles por ahora. Puedes intentar una pregunta; cada intento admitido puede consumir cuota.</Text>}
+    {state.waitSeconds !== null && <Text style={{ ...textStyle, paddingHorizontal: 16 }}>Espera indicada por el servidor: {state.waitSeconds} segundos desde la última comprobación. Su alcance puede ser remoto o compartido. No se reenviará automáticamente.</Text>}
     <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, borderTopWidth: 1, borderTopColor: colors.secondary, backgroundColor: colors.background }}>
       <TextInput accessibilityLabel="Consulta sobre este proyecto" multiline editable={!busy} value={draft}
         onChangeText={setDraft} placeholder="Escribe una pregunta sobre este proyecto…" placeholderTextColor={colors.text}
         style={{ ...textStyle, minHeight: 48, maxHeight: 120, padding: 12, borderColor: colors.primary, borderWidth: 1, borderRadius: 8, textAlignVertical: 'top' }} />
       {draft.length > 2000 && <Text accessibilityLiveRegion="polite" style={textStyle}>La consulta supera el límite de texto.</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Enviar consulta" disabled={busy || invalid}
-        accessibilityState={{ disabled: busy || invalid, busy: state.phase === 'enviando' }}
-        onPress={() => { void submission?.abrirAviso(draft); }}
-        style={{ ...buttonStyle, backgroundColor: busy || invalid ? colors.secondary : colors.primary }}>
-        <Text style={{ ...textStyle, textAlign: 'center', color: busy || invalid ? colors.text : colors.background }}>{state.phase === 'enviando' ? 'Consultando…' : 'Enviar'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Enviar consulta" disabled={busy || invalid || cuotaAgotada}
+        accessibilityState={{ disabled: busy || invalid || cuotaAgotada, busy: state.phase === 'enviando' }}
+        onPress={() => { if (!cuotaAgotada) void submission?.abrirAviso(draft); }}
+        style={{ ...buttonStyle, backgroundColor: busy || invalid || cuotaAgotada ? colors.secondary : colors.primary }}>
+        <Text style={{ ...textStyle, textAlign: 'center', color: busy || invalid || cuotaAgotada ? colors.text : colors.background }}>{state.phase === 'enviando' ? 'Consultando…' : 'Enviar'}</Text>
       </Pressable>
       {state.phase === 'verificando' && <Text accessibilityLiveRegion="polite" style={textStyle}>Verificando consentimiento…</Text>}
       {state.phase === 'enviando' && <ActivityIndicator color={colors.primary} accessibilityLabel="Consulta en proceso" />}
@@ -114,6 +133,12 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
     <Text accessibilityRole="header" style={{ ...textStyle, fontWeight: '600' }}>Consumo de tu cuenta</Text>
     {value && <>
       <Text style={textStyle}>Consultas de hoy: {value.consultas.consumidas} / {value.consultas.limite} (día UTC {value.diaUTC}).</Text>
+      {disponibilidad && <>
+        <Text style={textStyle}>Saldo de consultas directas según la última lectura: {disponibilidad.local.saldoConsultas}. Solo informa cuota, no garantiza autorización ni respuesta.</Text>
+        {!disponibilidad.remota.admisible && disponibilidad.remota.motivos.map((motivo, index) =>
+          <Text key={index} style={textStyle}>{Object.hasOwn(motivosRemotos, motivo) ? motivosRemotos[motivo] : 'Existe una restricción de admisión al proveedor cuyo motivo no se reconoce.'}</Text>)}
+        <Text style={textStyle}>Estos datos describen la última lectura, no explican necesariamente un intento anterior ni garantizan la disponibilidad actual.</Text>
+      </>}
       <Text style={textStyle}>{value.version === 'groq-por-llamada-v2' ? 'Saldo para admisiones iniciales' : 'Saldo presupuestario de consultas'}: {value.consultas.saldoEfectivo}. No garantiza completar consultas ni disponibilidad del proveedor.</Text>
       <Text style={textStyle}>Tokens propios cargados o reservados: {value.tokens.cargadosOReservados}. Uso real confirmado: {value.tokens.realesConfirmados}.</Text>
       {value.tokens.incertidumbre && <Text style={textStyle}>Hay consumo pendiente o incierto. La reserva puede seguir retenida; no hay un total real confirmado.</Text>}
