@@ -73,7 +73,8 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
   }, [host, context, session, esSesionActual, options, queryClient, onDenied, store]);
   const value = consumption.data;
   const busy = !submission || state.phase !== 'idle';
-  const unavailable = !!value && (!value.proveedorActivo || !value.invocacionDisponible);
+  // Este snapshot solo describe el proveedor; las consultas directas no dependen de él.
+  const remoteUnavailable = !!value && (!value.proveedorActivo || !value.invocacionDisponible);
   const invalid = !draft.trim() || draft.length > 2000;
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 }}>
@@ -88,18 +89,18 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       {children}
     </ScrollView>
     {!!state.message && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>{state.message}</Text>}
-    {unavailable && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>El envío no está disponible por ahora. Consulta los detalles en Configuración.</Text>}
-    {state.waitSeconds !== null && <Text style={{ ...textStyle, paddingHorizontal: 16 }}>Espera indicada por el servidor: {state.waitSeconds} segundos. No se reenviará automáticamente.</Text>}
+    {remoteUnavailable && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>Algunas consultas pueden no estar disponibles por ahora. Puedes intentar una pregunta; cada intento admitido puede consumir cuota.</Text>}
+    {state.waitSeconds !== null && <Text style={{ ...textStyle, paddingHorizontal: 16 }}>Espera indicada por el servidor: {state.waitSeconds} segundos desde la última comprobación. No se reenviará automáticamente.</Text>}
     <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, borderTopWidth: 1, borderTopColor: colors.secondary, backgroundColor: colors.background }}>
       <TextInput accessibilityLabel="Consulta sobre este proyecto" multiline editable={!busy} value={draft}
         onChangeText={setDraft} placeholder="Escribe una pregunta sobre este proyecto…" placeholderTextColor={colors.text}
         style={{ ...textStyle, minHeight: 48, maxHeight: 120, padding: 12, borderColor: colors.primary, borderWidth: 1, borderRadius: 8, textAlignVertical: 'top' }} />
       {draft.length > 2000 && <Text accessibilityLiveRegion="polite" style={textStyle}>La consulta supera el límite de texto.</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Enviar consulta" disabled={busy || invalid || unavailable}
-        accessibilityState={{ disabled: busy || invalid || unavailable, busy: state.phase === 'enviando' }}
+      <Pressable accessibilityRole="button" accessibilityLabel="Enviar consulta" disabled={busy || invalid}
+        accessibilityState={{ disabled: busy || invalid, busy: state.phase === 'enviando' }}
         onPress={() => { void submission?.abrirAviso(draft); }}
-        style={{ ...buttonStyle, backgroundColor: busy || invalid || unavailable ? colors.secondary : colors.primary }}>
-        <Text style={{ ...textStyle, textAlign: 'center', color: busy || invalid || unavailable ? colors.text : colors.background }}>{state.phase === 'enviando' ? 'Consultando…' : 'Enviar'}</Text>
+        style={{ ...buttonStyle, backgroundColor: busy || invalid ? colors.secondary : colors.primary }}>
+        <Text style={{ ...textStyle, textAlign: 'center', color: busy || invalid ? colors.text : colors.background }}>{state.phase === 'enviando' ? 'Consultando…' : 'Enviar'}</Text>
       </Pressable>
       {state.phase === 'verificando' && <Text accessibilityLiveRegion="polite" style={textStyle}>Verificando consentimiento…</Text>}
       {state.phase === 'enviando' && <ActivityIndicator color={colors.primary} accessibilityLabel="Consulta en proceso" />}
@@ -118,7 +119,7 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       {value.tokens.incertidumbre && <Text style={textStyle}>Hay consumo pendiente o incierto. La reserva puede seguir retenida; no hay un total real confirmado.</Text>}
       <Text style={textStyle}>{!value.proveedorActivo ? 'El envío al proveedor está deshabilitado.'
         : value.invocacionDisponible ? 'La última lectura permite una admisión inicial local; no comprueba la salud de Groq.'
-          : 'La admisión local no está disponible por presupuesto, frecuencia, concurrencia o espera de seguridad.'}</Text>
+          : 'La última lectura no permite una admisión al proveedor. No indica la causa; las consultas directas pueden seguir disponibles.'}</Text>
       <Text style={textStyle}>Renovación diaria informada por el servidor: {value.refillEn}. No elimina otras esperas.</Text>
     </>}
     {consumption.isFetching && <Text accessibilityLiveRegion="polite" style={textStyle}>Actualizando consumo…</Text>}

@@ -72,6 +72,15 @@ export const obtenerConsentimientoAsistente = (signal?: AbortSignal) => consenti
 export const aceptarConsentimientoAsistente = (signal?: AbortSignal) => consentimiento('POST', signal);
 export const retirarConsentimientoAsistente = (signal?: AbortSignal) => consentimiento('DELETE', signal);
 
+// No convertir datos estructurados en prosa ni ocultar fechas legítimas de una respuesta natural.
+function esEstructuraJson(texto: string): boolean {
+  const trimmed = texto.trim();
+  const candidate = trimmed.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
+  if (!candidate.startsWith('{') && !candidate.startsWith('[')) return false;
+  try { const parsed: unknown = JSON.parse(candidate); return parsed !== null && typeof parsed === 'object'; }
+  catch { return false; }
+}
+
 async function enviarConsulta(proyectoId: string, consulta: ConsultaAsistente, body: ConsultaAsistente | ConsultaGroq,
   signal?: AbortSignal): Promise<RespuestaAsistente> {
   if (typeof proyectoId !== 'string' || !proyectoId || !consulta
@@ -85,7 +94,7 @@ async function enviarConsulta(proyectoId: string, consulta: ConsultaAsistente, b
     });
     if (!result || typeof result !== 'object' || Array.isArray(result)
       || Object.keys(result).length !== 1 || !('respuesta' in result)
-      || typeof result.respuesta !== 'string' || !result.respuesta.trim()) {
+      || typeof result.respuesta !== 'string' || !result.respuesta.trim() || esEstructuraJson(result.respuesta)) {
       throw new AsistenteRequestError('respuesta_invalida', 502, 'InvalidResponse', 'El servidor devolvió una respuesta inesperada.');
     }
     // Texto plano literal, no interpretación/recálculo ni conservación de extras.

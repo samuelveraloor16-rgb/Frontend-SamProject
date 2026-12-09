@@ -98,9 +98,11 @@ test('GET fallido inicial muestra no disponible, no contador0 ficticio ni pérdi
   assert.ok(find(tree, 'TextInput')); f.cleanup();
 });
 for (const options of [{ provider: false }, { available: false }]) {
-  test('gate/snapshot no disponible bloquea enviar, sin afirmar salud', async () => {
+  test('gate remoto no bloquea preguntas directas ni atribuye causa', async () => {
     const f = fixture(options); await mount(f); const tree = draft(f);
-    assert.equal(send(tree).props.disabled, true); assert.equal(f.posts.length, 0); f.cleanup();
+    assert.equal(send(tree).props.disabled, false); assert.match(text(tree), /Algunas consultas pueden no estar disponibles/);
+    send(tree).props.onPress(); await f.settle(); assert.equal(modalAt(f.render(), 1).props.visible, true);
+    assert.equal(f.posts.length, 0); f.cleanup();
   });
 }
 test('legacy cambia etiqueta sin atribuir semántica admisión v2', async () => {

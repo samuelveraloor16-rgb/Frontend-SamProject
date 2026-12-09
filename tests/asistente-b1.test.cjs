@@ -41,6 +41,19 @@ function response(status, body, retryAfter = null) {
     text: async () => typeof body === 'string' ? body : JSON.stringify(body) };
 }
 const secret = 'SYNTHETIC_PRIVATE_ECHO';
+for (const respuesta of ['{"pagina":1,"total":3}', '[{"id":"opaco"}]', '```json\n{"fecha":"2026-12-08"}\n```']) {
+  test('respuesta estructurada no se muestra como texto natural', async () => {
+    const f = setup(), pending = f.consultarAsistente('P', { pregunta: 'Pregunta' });
+    f.calls[0].resolve(response(200, { respuesta }));
+    await assert.rejects(pending, e => e.tipo === 'respuesta_invalida');
+  });
+}
+test('conserva fechas legítimas en respuesta natural', async () => {
+  const f = setup(), pending = f.consultarAsistente('P', { pregunta: '¿Cuándo vence?' });
+  const respuesta = 'La tarea vence el 8 de diciembre de 2026.';
+  f.calls[0].resolve(response(200, { respuesta }));
+  assert.equal((await pending).respuesta, respuesta);
+});
 function safe(error, f) {
   assert.ok(![error.message, error.stack, JSON.stringify(error)].join(' ').includes(secret));
   assert.equal(error.cause, undefined);

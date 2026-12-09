@@ -140,6 +140,14 @@ for (const status of [400, 401, 403, 404, 429, 500, 503]) {
     if (status === 503) assert.match(f.host.getSnapshot().messages.at(-1).texto, /puede haber consumido cuota/);
   });
 }
+test('Retry-After vigente impide nuevos envíos explícitos sin inventar causa', async () => {
+  const f = fixture(); await f.controller.abrirAviso('primera');
+  const p = f.controller.aceptarYEnviar(); await tick();
+  f.calls[0].resolve(response(429, {}, '75')); await p;
+  assert.equal(await f.controller.abrirAviso('segunda'), false);
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.controller.getSnapshot().waitSeconds > 0);
+});
 for (const event of ['proyecto', 'ABA', 'blur', 'logout', 'cuenta']) {
   test(`${event} durante POST descarta callbacks y no hereda historial ni aceptación`, async () => {
     const f = fixture(); await f.controller.abrirAviso('privado'); const p = f.controller.aceptarYEnviar(); await tick();

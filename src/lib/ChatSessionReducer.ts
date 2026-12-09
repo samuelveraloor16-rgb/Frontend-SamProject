@@ -38,7 +38,7 @@ const errors: Readonly<Record<ChatError, string>> = Object.freeze({
   'no-disponible': 'El asistente no está disponible por ahora. Puedes seguir usando el proyecto. El intento puede haber consumido cuota; no se reenviará automáticamente.',
   limite: 'Las consultas están limitadas por cuota, frecuencia o espera de seguridad. Revisa el consumo y espera antes de enviar otra consulta.',
   solicitud: 'No se pudo obtener una respuesta. El intento puede haber consumido cuota; no se reenviará automáticamente.',
-  validacion: 'No se pudo procesar la consulta. Revisa la pregunta (máximo 2000 unidades de texto). El intento puede haber consumido cuota; no se reenviará automáticamente.',
+  validacion: 'La solicitud no es válida. Revisa la pregunta y vuelve a intentarlo.',
   permisos: 'El asistente está desactivado o no tienes permiso para consultarlo.',
   proyecto: 'El proyecto no está disponible o ya no tienes acceso.',
 });

@@ -23,6 +23,7 @@ export type SubmissionState = Readonly<{ phase: 'idle' | 'aviso' | 'lectura' | '
 export class ChatSubmission {
   private state: SubmissionState = { phase: 'idle', completed: 0, waitSeconds: null, consent: null, message: '' };
   private question: string | null = null;
+  private retryAfterUntil = 0;
   private disposed = false;
   private readonly listeners = new Set<() => void>();
   constructor(private readonly d: Dependencies) {}
@@ -49,6 +50,9 @@ export class ChatSubmission {
   };
   abrirAviso = async (question: string): Promise<boolean> => {
     if (!this.valid() || this.state.phase !== 'idle' || !question.trim() || question.length > 2000) return false;
+    const remaining = Math.ceil((this.retryAfterUntil - Date.now()) / 1000);
+    if (remaining > 0) { this.update({ waitSeconds: remaining }); return false; }
+    this.retryAfterUntil = 0;
     this.question = question; this.update({ phase: 'verificando', consent: null, waitSeconds: null });
     const accepted = await this.read();
     if (!this.valid()) return false;
@@ -109,7 +113,11 @@ export class ChatSubmission {
           no_disponible: 'no-disponible', desactivado: 'permisos', no_encontrado: 'proyecto', red: 'conexion' };
         const applied = this.d.host.error(command, codes[tipo] ?? 'solicitud');
         if (applied && this.valid()) {
-          if (error instanceof AsistenteRequestError && error.statusCode === 429) this.update({ waitSeconds: error.retryAfterSeconds });
+          if (error instanceof AsistenteRequestError && error.statusCode === 429) {
+            const seconds = error.retryAfterSeconds;
+            this.retryAfterUntil = seconds !== null && seconds > 0 ? Date.now() + seconds * 1000 : 0;
+            this.update({ waitSeconds: seconds });
+          }
           if (tipo === 'desactivado' || tipo === 'no_encontrado') this.d.denied(tipo === 'desactivado' ? 403 : 404);
           if (tipo === 'consentimiento') { await this.read(); this.update({ message: 'Se requiere consentimiento vigente. Revisa el aviso antes de volver a enviar.' }); }
         }
