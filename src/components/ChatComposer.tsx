@@ -81,9 +81,8 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
         return queryClient.fetchQuery(options);
       }, denied: onDenied, received: () => setDraft('') });
     const unmount = store.mount(mounted);
-    void mounted.refrescarConsentimiento();
     const sub = AppState.addEventListener('change', status => {
-      if (status === 'active' && current()) { void queryClient.fetchQuery(options).catch(() => {}); void mounted.refrescarConsentimiento(); }
+      if (status === 'active' && current()) void queryClient.fetchQuery(options).catch(() => {});
     });
     return () => { sub.remove(); unmount(); };
   }, [host, context, session, esSesionActual, options, queryClient, onDenied, store]);
@@ -99,7 +98,7 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       <Text accessibilityLiveRegion="polite" style={{ color: colors.text, flex: 1 }}>
         {consumption.isError ? 'No se pudo actualizar el consumo.' : value ? `Consultas de hoy: ${value.consultas.consumidas} / ${value.consultas.limite}` : 'Consumo no disponible'}
       </Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Configuración del asistente" onPress={() => setSettingsOpen(true)} style={buttonStyle}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Configuración del asistente" onPress={() => { setSettingsOpen(true); void submission?.refrescarConsentimiento(); }} style={buttonStyle}>
         <Text style={{ color: colors.primary, fontWeight: '600' }}>Configuración</Text>
       </Pressable>
     </View>
@@ -116,7 +115,7 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       {draft.length > 2000 && <Text accessibilityLiveRegion="polite" style={textStyle}>La consulta supera el límite de texto.</Text>}
       <Pressable accessibilityRole="button" accessibilityLabel="Enviar consulta" disabled={busy || invalid || cuotaAgotada}
         accessibilityState={{ disabled: busy || invalid || cuotaAgotada, busy: state.phase === 'enviando' }}
-        onPress={() => { if (!cuotaAgotada) void submission?.abrirAviso(draft); }}
+        onPress={() => { if (!cuotaAgotada) void submission?.enviarPregunta(draft); }}
         style={{ ...buttonStyle, backgroundColor: busy || invalid || cuotaAgotada ? colors.secondary : colors.primary }}>
         <Text style={{ ...textStyle, textAlign: 'center', color: busy || invalid || cuotaAgotada ? colors.text : colors.background }}>{state.phase === 'enviando' ? 'Consultando…' : 'Enviar'}</Text>
       </Pressable>
@@ -161,17 +160,17 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
     <Text style={textStyle}>Haz preguntas autocontenidas sobre este proyecto. El historial no se envía al servidor. Hasta 2000 unidades de texto; algunos símbolos cuentan como dos.</Text>
     <Text style={textStyle}>La conversación se conserva solo en esta sesión y se borra al salir. Máximo 50 mensajes.</Text>
     </ScrollView></SafeAreaView></Modal>
-    <Modal visible={state.phase === 'aviso' || state.phase === 'lectura'} animationType="none" onRequestClose={() => { submission?.noAceptar(); }}>
+    <Modal visible={state.phase === 'lectura'} animationType="none" onRequestClose={() => { submission?.noAceptar(); }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 640, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ ...textStyle, fontSize: 20, lineHeight: 28, fontWeight: '600' }}>Antes de enviar a GroqCloud</Text>
           <Text style={textStyle}>Aviso {AVISO_GROQ_VERSION}.</Text>
           {avisoGroq.map((paragraph, index) => <Text key={index} style={textStyle}>{paragraph}</Text>)}
           <Pressable accessibilityRole="button" onPress={() => submission?.noAceptar()} style={{ ...buttonStyle, borderWidth: 1, borderColor: colors.primary }}>
-            <Text style={{ ...textStyle, textAlign: 'center' }}>{state.phase === 'lectura' ? 'Cerrar aviso' : 'No aceptar'}</Text>
+            <Text style={{ ...textStyle, textAlign: 'center' }}>Cerrar aviso</Text>
           </Pressable>
-          {state.phase === 'aviso' && <Pressable accessibilityRole="button" onPress={() => { void submission?.aceptarYEnviar(); }} style={{ ...buttonStyle, backgroundColor: colors.primary }}>
-            <Text style={{ ...textStyle, color: colors.background, textAlign: 'center' }}>Aceptar y enviar</Text>
+          {state.consent !== true && <Pressable accessibilityRole="button" onPress={() => { void submission?.aceptarAviso(); }} style={{ ...buttonStyle, backgroundColor: colors.primary }}>
+            <Text style={{ ...textStyle, color: colors.background, textAlign: 'center' }}>Aceptar aviso</Text>
           </Pressable>}
         </ScrollView>
       </SafeAreaView>
@@ -179,7 +178,7 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
     <Modal visible={state.phase === 'retirar'} animationType="none" onRequestClose={() => { submission?.noAceptar(); }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><View style={{ padding: 16, gap: 16 }}>
         <Text accessibilityRole="header" style={{ ...textStyle, fontWeight: '600' }}>Retirar consentimiento</Text>
-        <Text style={textStyle}>La retirada impide despachos posteriores. Las solicitudes ya despachadas no se cancelan ni revierten.</Text>
+        <Text style={textStyle}>La retirada impide despachos posteriores al proveedor. Las consultas locales no requieren esta aceptación. Las solicitudes ya despachadas no se cancelan ni revierten.</Text>
         <Pressable accessibilityRole="button" onPress={() => submission?.noAceptar()} style={buttonStyle}><Text style={textStyle}>Cancelar</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={() => { void submission?.confirmarRetiro(); }} style={{ ...buttonStyle, backgroundColor: colors.primary }}><Text style={{ ...textStyle, color: colors.background }}>Confirmar retirada</Text></Pressable>
       </View></SafeAreaView>

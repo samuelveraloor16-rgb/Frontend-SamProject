@@ -91,17 +91,19 @@ function fixture() {
 
 test('aceptación servidor por cuenta y versión, compartida entre proyectos; logout no copia ni retira', async () => {
   const f = fixture(); let c = f.open(); await c.refrescarConsentimiento();
-  assert.equal(c.getSnapshot().consent, false); await c.abrirAviso('Pregunta autocontenida');
-  assert.equal(f.pending.length, 0); const p = c.aceptarYEnviar(); await tick();
+  assert.equal(c.getSnapshot().consent, false); c.leerAviso(); await c.aceptarAviso();
+  assert.equal(f.pending.length, 0); const p = c.enviarPregunta('Pregunta autocontenida'); await tick();
   f.pending[0].resolve(response(200, { respuesta: 'Literal backend.' })); await p;
   c.dispose(); c = f.open('project-B'); await c.refrescarConsentimiento();
   assert.equal(c.getSnapshot().consent, true);
-  const second = c.abrirAviso('Otra pregunta autocontenida'); await tick();
+  const second = c.enviarPregunta('Otra pregunta autocontenida'); await tick();
   assert.equal(c.getSnapshot().phase, 'enviando');
   f.pending[1].resolve(response(200, { respuesta: 'Otro proyecto.' })); await second;
   c.dispose(); f.change(null); f.change('actor-B'); c = f.open(); await c.refrescarConsentimiento();
-  assert.equal(c.getSnapshot().consent, false); await c.abrirAviso('Pregunta de otra cuenta');
-  assert.equal(c.getSnapshot().phase, 'aviso'); assert.equal(f.pending.length, 2);
+  assert.equal(c.getSnapshot().consent, false); const third = c.enviarPregunta('Pregunta de otra cuenta'); await tick();
+  assert.equal(c.getSnapshot().phase, 'enviando'); assert.equal(f.pending.length, 3);
+  f.pending[2].resolve(response(200, { respuesta: 'Local de otra cuenta sin aceptar.' })); await third;
+  assert.equal(f.accepted.has(`actor-B:${version}`), false);
   c.dispose(); f.change('actor-A'); c = f.open(); await c.refrescarConsentimiento();
   assert.equal(c.getSnapshot().consent, true);
   assert.equal(f.calls.filter(x => x.options.method === 'POST' && x.url.endsWith('/consentimiento')).length, 1);
@@ -111,28 +113,32 @@ test('aceptación servidor por cuenta y versión, compartida entre proyectos; lo
 for (const event of ['otra-cuenta', 'logout-login-misma-cuenta', 'otro-proyecto', 'ABA-proyecto']) {
   test(`GET consentimiento tardío no concede aceptación tras ${event}`, async () => {
     const f = fixture(); const c = f.open(); f.deferConsent();
-    const p = c.abrirAviso('Pregunta en vuelo'); const request = f.calls[0];
+    const p = c.refrescarConsentimiento(); const request = f.calls[0];
     if (event === 'otra-cuenta') f.change('actor-B');
     if (event === 'logout-login-misma-cuenta') { f.change(null); f.change('actor-A'); }
     if (event === 'otro-proyecto') f.open('project-B');
     if (event === 'ABA-proyecto') { f.open('project-B'); f.open('project-A'); }
     request.resolve(response(200, { version, aceptado: true })); await p;
     assert.equal(c.getSnapshot().consent, null); assert.equal(f.pending.length, 0);
-    assert.equal(await c.aceptarYEnviar(), false); assert.equal(f.host.getSnapshot().messages.length, 0);
+    assert.equal(await c.aceptarAviso(), false); assert.equal(await c.enviarPregunta('Pregunta antigua'), false);
+    assert.equal(f.host.getSnapshot().messages.length, 0);
   });
 }
-test('versión nueva/desconocida falla cerrado sin autoaceptación ni POST consulta', async () => {
+test('versión nueva/desconocida de privacidad no autoacepta ni bloquea consultas locales', async () => {
   const f = fixture(); f.accepted.add(`actor-A:${version}`); f.setVersion('groq-aviso-futuro');
-  const c = f.open(); await c.abrirAviso('Pregunta autocontenida');
+  const c = f.open(); await c.refrescarConsentimiento();
   assert.equal(c.getSnapshot().consent, null); assert.equal(c.getSnapshot().phase, 'idle');
   assert.equal(f.pending.length, 0); assert.equal(f.calls.every(x => x.options.method === 'GET'), true);
+  const p = c.enviarPregunta('Pregunta local autocontenida'); await tick();
+  f.pending[0].resolve(response(200, { respuesta: 'Local.' })); await p;
+  assert.equal(c.getSnapshot().consent, null);
 });
 
 for (const motivos of [['TOKENS_USUARIO'], ['TOKENS_GLOBAL'], ['CUARENTENA', 'CONCURRENCIA'],
   ['RETRY_AFTER_REMOTO'], ['RESTRICCION_REMOTA_SIN_PLAZO'], ['RPM', 'RPD', 'TPM', 'TPD'], ['NUEVO_MOTIVO']]) {
   test(`rechazo POST con snapshot remoto ${motivos.join('+')}: relectura literal, incertidumbre sin reembolso`, async () => {
     const f = fixture(); f.accepted.add(`actor-A:${version}`); f.setSnapshot(snapshot(2, motivos));
-    const c = f.open(); const p = c.abrirAviso('Pregunta autocontenida'); await tick();
+    const c = f.open(); const p = c.enviarPregunta('Pregunta autocontenida'); await tick();
     f.pending[0].resolve(response(503, { statusCode: 503, error: 'Service Unavailable', message: 'PRIVATE' })); await p;
     assert.equal(f.refreshes(), 1); assert.equal(f.pending.length, 1);
     const dto = f.observed(); assert.equal(dto.consultas.consumidas, 2); assert.equal(dto.consultas.saldoEfectivo, 0);
@@ -144,18 +150,19 @@ for (const motivos of [['TOKENS_USUARIO'], ['TOKENS_GLOBAL'], ['CUARENTENA', 'CO
     assert.equal(c.getSnapshot().phase, 'idle');
   });
 }
-test('revocación concurrente: POST403 consentimiento relee estado sin revocar proyecto ni autoaceptar', async () => {
+test('revocación remota: POST403 guía Configuración sin revocar proyecto, releer ni autoaceptar', async () => {
   const f = fixture(); f.accepted.add(`actor-A:${version}`); const c = f.open();
-  const p = c.abrirAviso('Pregunta autocontenida'); await tick(); f.accepted.clear();
+  const p = c.enviarPregunta('Pregunta autocontenida'); await tick(); f.accepted.clear();
   f.pending[0].resolve(response(403, { statusCode: 403, error: 'Forbidden', message: 'Consentimiento del asistente requerido' })); await p;
-  assert.equal(c.getSnapshot().consent, false); assert.ok(f.host.getSnapshot().context);
-  assert.equal(f.refreshes(), 1); await c.abrirAviso('Decisión nueva');
-  assert.equal(c.getSnapshot().phase, 'aviso'); assert.equal(f.pending.length, 1);
+  assert.equal(c.getSnapshot().consent, null); assert.ok(f.host.getSnapshot().context);
+  assert.match(c.getSnapshot().message, /proveedor.*consentimiento vigente.*Configuración/);
+  assert.equal(f.refreshes(), 1); assert.equal(c.getSnapshot().phase, 'idle'); assert.equal(f.pending.length, 1);
+  assert.equal(f.calls.some(x => x.url.endsWith('/consentimiento')), false);
   assert.equal(f.calls.filter(x => x.options.method === 'POST' && x.url.endsWith('/consentimiento')).length, 0);
 });
 test('POST tardío después de cambiar cuenta no actualiza consumo ni conversación de otra cuenta', async () => {
   const f = fixture(); f.accepted.add(`actor-A:${version}`); const c = f.open();
-  const p = c.abrirAviso('Pregunta autocontenida'); await tick(); f.change('actor-B');
+  const p = c.enviarPregunta('Pregunta autocontenida'); await tick(); f.change('actor-B');
   const other = f.open(); await other.refrescarConsentimiento();
   f.pending[0].resolve(response(503, { message: 'PRIVATE', error: 'Service Unavailable' })); await p;
   assert.equal(f.refreshes(), 0); assert.equal(f.host.getSnapshot().messages.length, 0);
@@ -181,7 +188,7 @@ for (const alter of [d => { d.alcance = 'AUTORIZACION'; }, d => { d.local.saldoC
 }
 test('error de red después de admisión: GET conserva cargo incierto sin replay ni compensación cliente', async () => {
   const f = fixture(); f.accepted.add(`actor-A:${version}`); const c = f.open();
-  const p = c.abrirAviso('Pregunta autocontenida'); await tick();
+  const p = c.enviarPregunta('Pregunta autocontenida'); await tick();
   f.setSnapshot(snapshot(2, ['CONCURRENCIA', 'CUARENTENA'])); f.pending[0].reject(Error('PRIVATE'));
   await p; await tick();
   assert.equal(f.refreshes(), 1); assert.equal(f.pending.length, 1);
@@ -189,4 +196,19 @@ test('error de red después de admisión: GET conserva cargo incierto sin replay
   assert.equal(f.observed().tokens.cargadosOReservados, 2650);
   assert.match(f.host.getSnapshot().messages[1].texto, /puede haber consumido cuota/);
   assert.doesNotMatch(f.host.getSnapshot().messages[1].texto, /PRIVATE/);
+});
+test('primer uso, revocado y otra cuenta/proyecto: local sin GET/POST consentimiento ni identidad en body', async () => {
+  const f = fixture();
+  for (const [index, actor, project] of [[0, 'actor-A', 'project-A'], [1, 'actor-A', 'project-B'],
+    [2, 'actor-B', 'project-A'], [3, 'actor-A', 'project-A']]) {
+    f.change(actor); f.accepted.clear(); // servidor ficticio: ausente o revocado
+    const c = f.open(project), p = c.enviarPregunta('Pregunta local autocontenida');
+    assert.equal(c.getSnapshot().phase, 'enviando'); await tick();
+    assert.match(f.pending[index].url, new RegExp(`/proyectos/${project}/asistente/consultas$`));
+    assert.equal(f.pending[index].options.headers.Authorization, `Bearer fixture-${actor}-${index + 2}`);
+    f.pending[index].resolve(response(200, { respuesta: 'Respuesta local sin aceptación.' })); await p;
+    assert.equal(c.getSnapshot().consent, null); c.dispose();
+  }
+  assert.equal(f.calls.some(x => x.url.endsWith('/consentimiento')), false);
+  assert.equal(f.accepted.size, 0); assert.equal(f.refreshes(), 4);
 });

@@ -19,10 +19,9 @@ type Dependencies = {
   withdraw: () => Promise<ConsentimientoAsistente>;
   refresh: () => Promise<unknown>; denied: (status: 403 | 404) => void; received: () => void;
 };
-export type SubmissionState = Readonly<{ phase: 'idle' | 'aviso' | 'lectura' | 'retirar' | 'verificando' | 'enviando'; completed: number; waitSeconds: number | null; consent: boolean | null; message: string }>;
+export type SubmissionState = Readonly<{ phase: 'idle' | 'lectura' | 'retirar' | 'verificando' | 'enviando'; completed: number; waitSeconds: number | null; consent: boolean | null; message: string }>;
 export class ChatSubmission {
   private state: SubmissionState = { phase: 'idle', completed: 0, waitSeconds: null, consent: null, message: '' };
-  private question: string | null = null;
   private retryAfterUntil = 0;
   private disposed = false;
   private readonly listeners = new Set<() => void>();
@@ -48,26 +47,24 @@ export class ChatSubmission {
     this.update({ phase: 'verificando', consent: null });
     await this.read(); this.update({ phase: 'idle' });
   };
-  abrirAviso = async (question: string): Promise<boolean> => {
+  /** El servidor decide local/remoto y exige el consentimiento remoto; nunca autoaceptar. */
+  enviarPregunta = async (question: string): Promise<boolean> => {
     if (!this.valid() || this.state.phase !== 'idle' || !question.trim() || question.length > 2000) return false;
     const remaining = Math.ceil((this.retryAfterUntil - Date.now()) / 1000);
     if (remaining > 0) { this.update({ waitSeconds: remaining }); return false; }
     this.retryAfterUntil = 0;
-    this.question = question; this.update({ phase: 'verificando', consent: null, waitSeconds: null });
-    const accepted = await this.read();
-    if (!this.valid()) return false;
-    if (accepted === null) { this.question = null; this.update({ phase: 'idle' }); return false; }
-    if (!accepted) { this.update({ phase: 'aviso' }); return true; }
-    await this.enviar(); return true;
+    this.update({ waitSeconds: null, message: '' });
+    await this.enviar(question); return true;
   };
   leerAviso = () => { if (this.valid() && this.state.phase === 'idle') this.update({ phase: 'lectura' }); };
   abrirRetiro = () => { if (this.valid() && this.state.phase === 'idle') this.update({ phase: 'retirar' }); };
   noAceptar = (): boolean => {
-    if (!this.valid() || !['aviso', 'lectura', 'retirar'].includes(this.state.phase)) return false;
-    this.question = null; this.update({ phase: 'idle' }); return true;
+    if (!this.valid() || !['lectura', 'retirar'].includes(this.state.phase)) return false;
+    this.update({ phase: 'idle' }); return true;
   };
-  aceptarYEnviar = async (): Promise<boolean> => {
-    if (!this.valid() || this.state.phase !== 'aviso' || !this.question) return false;
+  /** Exclusivamente tras leer el aviso desde Configuración. No envía preguntas. */
+  aceptarAviso = async (): Promise<boolean> => {
+    if (!this.valid() || this.state.phase !== 'lectura') return false;
     this.update({ phase: 'verificando', consent: null });
     let success = false;
     try { await this.d.accept(); success = true; } catch { /* Puede haberse aplicado: reconsultar. */ }
@@ -75,11 +72,10 @@ export class ChatSubmission {
     const accepted = await this.read();
     if (!this.valid()) return false;
     if (!success || accepted !== true) {
-      this.question = null;
-      this.update({ phase: 'idle', message: accepted === null ? this.state.message : 'El estado se actualizó. Revisa tu decisión y envía de nuevo si lo deseas.' });
+      this.update({ phase: 'idle', message: accepted === null ? this.state.message : 'El estado se actualizó. Revisa el consentimiento en Configuración.' });
       return false;
     }
-    await this.enviar(); return true;
+    this.update({ phase: 'idle' }); return true;
   };
   confirmarRetiro = async () => {
     if (!this.valid() || this.state.phase !== 'retirar') return;
@@ -94,9 +90,8 @@ export class ChatSubmission {
       : success ? 'Consentimiento retirado. Las solicitudes ya despachadas no se revierten.'
         : 'El consentimiento figura retirado. Las solicitudes ya despachadas no se revierten.' });
   };
-  private async enviar() {
-    if (!this.valid() || !this.question) return;
-    const question = this.question; this.question = null;
+  private async enviar(question: string) {
+    if (!this.valid()) return;
     this.update({ phase: 'enviando' });
     const command = this.d.host.preguntar(question);
     if (!command) { this.update({ phase: 'idle' }); return; }
@@ -121,7 +116,8 @@ export class ChatSubmission {
             this.update({ waitSeconds: seconds });
           }
           if (tipo === 'desactivado' || tipo === 'no_encontrado') this.d.denied(tipo === 'desactivado' ? 403 : 404);
-          if (tipo === 'consentimiento') { await this.read(); this.update({ message: 'Se requiere consentimiento vigente. Revisa el aviso antes de volver a enviar.' }); }
+          if (tipo === 'consentimiento') this.update({ consent: null,
+            message: 'Para consultar al proveedor se requiere consentimiento vigente. Abre Configuración, lee el aviso de privacidad y decide si deseas aceptarlo. No se reenviará la consulta automáticamente.' });
         }
       }
     } finally {
@@ -129,5 +125,5 @@ export class ChatSubmission {
       this.update({ phase: 'idle' });
     }
   }
-  dispose = () => { this.disposed = true; this.question = null; this.listeners.clear(); };
+  dispose = () => { this.disposed = true; this.listeners.clear(); };
 }

@@ -78,11 +78,9 @@ test('aviso canónico: tres párrafos idénticos al contrato vigente', () => {
   const paragraphs = doc.split('\n').filter(x => x.startsWith('> Al aceptar esta consulta,') || x.startsWith('> El usuario administrador comunicó ZDR') || x.startsWith('> Puedes no aceptar o dejar de enviar')).map(x => x.slice(2).trimEnd().replace('Al aceptar esta consulta', 'Al aceptar este aviso').replace('Cada envío requiere aceptación de esta versión', 'Tu aceptación de esta versión se conserva hasta que la retires o cambie la versión'));
   assert.deepEqual(Array.from(avisoGroq), paragraphs); assert.equal(paragraphs.length, 3);
 });
-test('consentimiento explícito persistente; JWT actual, body exacto sin historial, texto literal', async () => {
+test('envío local sin lectura/aceptación de consentimiento; JWT y body exactos, texto literal', async () => {
   const f = fixture(); assert.equal(f.calls.length, 0);
-  assert.equal(await f.controller.abrirAviso('  ¿Cómo vamos? 😀  '), true);
-  assert.equal(f.calls.length, 0);
-  const p = f.controller.aceptarYEnviar(); await tick(); const c = f.calls[0];
+  const p = f.controller.enviarPregunta('  ¿Cómo vamos? 😀  '); await tick(); const c = f.calls[0];
   assert.equal(c.url, 'https://fixture.invalid/api/v1/proyectos/A/asistente/consultas');
   assert.equal(c.options.headers.Authorization, 'Bearer synthetic-jwt');
   assert.deepEqual(JSON.parse(c.options.body), { pregunta: '  ¿Cómo vamos? 😀  ' });
@@ -90,34 +88,33 @@ test('consentimiento explícito persistente; JWT actual, body exacto sin histori
   c.resolve(response(200, { respuesta: literal })); await p;
   assert.equal(f.host.getSnapshot().messages[1].texto, literal);
   assert.deepEqual(f.stats(), { refreshes: 1, received: 1, denied: [], invalidations: 0 });
-  assert.equal(await f.controller.aceptarYEnviar(), false); assert.equal(f.calls.length, 1);
+  assert.equal(await f.controller.aceptarAviso(), false); assert.equal(f.calls.length, 1);
 });
 for (const decision of ['No aceptar', 'Android back', 'revocar antes de aceptar']) {
   test(`${decision} no transporta ni consume y permite nuevo aviso sin aceptación heredada`, async () => {
-    const f = fixture(); await f.controller.abrirAviso('borrador sin cambiar');
-    f.controller.noAceptar(); assert.equal(await f.controller.aceptarYEnviar(), false);
+    const f = fixture(); f.controller.leerAviso();
+    f.controller.noAceptar(); assert.equal(await f.controller.aceptarAviso(), false);
     assert.equal(f.calls.length, 0); assert.equal(f.host.getSnapshot().messages.length, 0);
-    assert.equal(await f.controller.abrirAviso('borrador sin cambiar'), true); assert.equal(f.calls.length, 0);
+    f.controller.leerAviso(); assert.equal(f.controller.getSnapshot().phase, 'lectura'); assert.equal(f.calls.length, 0);
   });
 }
 test('cerrojo síncrono: doble submit y doble confirmación, incluso antes de microtasks', async () => {
-  const f = fixture(); assert.equal(await f.controller.abrirAviso('uno'), true);
-  assert.equal(await f.controller.abrirAviso('dos'), false);
-  const p = f.controller.aceptarYEnviar();
-  assert.equal(await f.controller.aceptarYEnviar(), false);
-  assert.equal(await f.controller.abrirAviso('tres'), false); await tick(); assert.equal(f.calls.length, 1);
+  const f = fixture(); const p = f.controller.enviarPregunta('uno');
+  assert.equal(await f.controller.enviarPregunta('dos'), false);
+  assert.equal(await f.controller.aceptarAviso(), false);
+  assert.equal(await f.controller.enviarPregunta('tres'), false); await tick(); assert.equal(f.calls.length, 1);
   assert.equal(f.controller.noAceptar(), false);
   f.calls[0].resolve(response(200, { respuesta: 'real fixture' })); await p;
   assert.equal(f.controller.getSnapshot().phase, 'idle');
 });
 for (const question of ['', '   ', 'x'.repeat(2001), '😀'.repeat(1001)]) {
   test(`validación local sin truncar/egreso (${question.length}UTF16)`, async () => {
-    const f = fixture(); assert.equal(await f.controller.abrirAviso(question), false); assert.equal(f.calls.length, 0);
+    const f = fixture(); assert.equal(await f.controller.enviarPregunta(question), false); assert.equal(f.calls.length, 0);
   });
 }
 test('límite exacto 2000 UTF16 preservado', async () => {
-  const f = fixture(), q = '😀'.repeat(1000); await f.controller.abrirAviso(q);
-  const p = f.controller.aceptarYEnviar(); await tick(); assert.equal(JSON.parse(f.calls[0].options.body).pregunta, q);
+  const f = fixture(), q = '😀'.repeat(1000);
+  const p = f.controller.enviarPregunta(q); await tick(); assert.equal(JSON.parse(f.calls[0].options.body).pregunta, q);
   f.calls[0].resolve(response(200, { respuesta: 'Literal' })); await p;
 });
 for (const block of [undefined, { version: 'vieja', acepto: true }, { version: 'groq-aviso-v1.0', acepto: false }]) {
@@ -130,7 +127,7 @@ for (const block of [undefined, { version: 'vieja', acepto: true }, { version: '
 }
 for (const status of [400, 401, 403, 404, 429, 500, 503]) {
   test(`POST ${status}: error saneado, refresh después de cada intento, sin retry`, async () => {
-    const f = fixture(); await f.controller.abrirAviso('consulta'); const p = f.controller.aceptarYEnviar(); await tick();
+    const f = fixture(); const p = f.controller.enviarPregunta('consulta'); await tick();
     f.calls[0].resolve(response(status, { statusCode: status, message: 'SECRET_BACKEND_STACK', error: 'SECRET_BACKEND_STACK' }, status === 429 ? '75' : null)); await p;
     assert.equal(f.calls.length, 1); assert.equal(f.stats().refreshes, status === 401 ? 0 : 1);
     assert.equal(f.stats().invalidations, status === 401 ? 1 : 0);
@@ -141,24 +138,22 @@ for (const status of [400, 401, 403, 404, 429, 500, 503]) {
   });
 }
 test('Retry-After de throttling compartido impide nuevos envíos explícitos', async () => {
-  const f = fixture(); await f.controller.abrirAviso('primera');
-  const p = f.controller.aceptarYEnviar(); await tick();
+  const f = fixture(); const p = f.controller.enviarPregunta('primera'); await tick();
   f.calls[0].resolve(response(429, { error: 'ThrottlerException' }, '75')); await p;
-  assert.equal(await f.controller.abrirAviso('segunda'), false);
+  assert.equal(await f.controller.enviarPregunta('segunda'), false);
   assert.equal(f.calls.length, 1);
   assert.ok(f.controller.getSnapshot().waitSeconds > 0);
 });
 test('429 de negocio ambiguo no bloquea consultas locales por Retry-After remoto posible', async () => {
-  const f = fixture(); await f.controller.abrirAviso('primera');
-  const p = f.controller.aceptarYEnviar(); await tick();
+  const f = fixture(); const p = f.controller.enviarPregunta('primera'); await tick();
   f.calls[0].resolve(response(429, { error: 'Too Many Requests' }, '75')); await p;
-  const next = f.controller.abrirAviso('segunda'); await tick();
+  const next = f.controller.enviarPregunta('segunda'); await tick();
   assert.equal(f.calls.length, 2);
   f.calls[1].resolve(response(200, { respuesta: 'Respuesta local.' })); await next;
 });
 for (const event of ['proyecto', 'ABA', 'blur', 'logout', 'cuenta']) {
   test(`${event} durante POST descarta callbacks y no hereda historial ni aceptación`, async () => {
-    const f = fixture(); await f.controller.abrirAviso('privado'); const p = f.controller.aceptarYEnviar(); await tick();
+    const f = fixture(); const p = f.controller.enviarPregunta('privado'); await tick();
     if (event === 'proyecto') f.open('B');
     if (event === 'ABA') { f.open('B'); f.open('A'); }
     if (event === 'blur') { f.controller.dispose(); f.host.cerrarChat(); f.open(); }
@@ -167,27 +162,27 @@ for (const event of ['proyecto', 'ABA', 'blur', 'logout', 'cuenta']) {
     f.calls[0].resolve(response(200, { respuesta: 'privado tardío' })); await p;
     assert.equal(f.host.getSnapshot().messages.length, 0); assert.equal(f.stats().received, 0);
     assert.equal(f.stats().refreshes, ['logout', 'cuenta'].includes(event) ? 0 : 1);
-    assert.equal(await f.controller.aceptarYEnviar(), false);
+    assert.equal(await f.controller.aceptarAviso(), false);
   });
 }
 for (const event of ['cerrar', 'logout', 'proyecto']) {
   test(`${event} durante aviso impide POST posterior`, async () => {
-    const f = fixture(); await f.controller.abrirAviso('privado');
+    const f = fixture(); f.controller.leerAviso();
     if (event === 'cerrar') { f.controller.dispose(); f.host.cerrarChat(); }
     if (event === 'logout') f.change();
     if (event === 'proyecto') f.open('B');
-    assert.equal(await f.controller.aceptarYEnviar(), false); assert.equal(f.calls.length, 0);
+    assert.equal(await f.controller.aceptarAviso(), false); assert.equal(f.calls.length, 0);
   });
 }
 test('GET posterior falla: la respuesta y mensajes previos permanecen', async () => {
-  const f = fixture(); f.refreshFails(); await f.controller.abrirAviso('una'); const p = f.controller.aceptarYEnviar(); await tick();
+  const f = fixture(); f.refreshFails(); const p = f.controller.enviarPregunta('una'); await tick();
   f.calls[0].resolve(response(200, { respuesta: 'Respuesta conservada.' })); await p;
   assert.equal(f.host.getSnapshot().messages[1].texto, 'Respuesta conservada.');
-  const p2 = f.controller.abrirAviso('dos'); await tick(); f.calls[1].resolve(response(503, {})); await p2;
+  const p2 = f.controller.enviarPregunta('dos'); await tick(); f.calls[1].resolve(response(503, {})); await p2;
   assert.equal(f.host.getSnapshot().messages[1].texto, 'Respuesta conservada.'); assert.equal(f.stats().refreshes, 2);
 });
 test('red falla: conserva borrador/turnos, refresh y nunca replay', async () => {
-  const f = fixture(); await f.controller.abrirAviso('consulta'); const p = f.controller.aceptarYEnviar(); await tick();
+  const f = fixture(); const p = f.controller.enviarPregunta('consulta'); await tick();
   f.calls[0].reject(Error('SECRET')); await p;
   assert.match(f.host.getSnapshot().messages[1].texto, /no se reenviará automáticamente/);
   assert.equal(f.calls.length, 1); assert.equal(f.stats().refreshes, 1);
@@ -202,7 +197,7 @@ test('timeout del POST también refresca consumo y no reintenta', async () => {
   const f = fixture(), { ChatSubmission } = f.load('src/lib/ChatSubmission.ts'); let refreshed = 0;
   const c = new ChatSubmission({ host: f.host, current: () => true, authenticated: () => true,
     ...f.consentDeps, send: () => f.conPlazoAsistente(() => new Promise(() => {}), 1), refresh: async () => { refreshed++; }, denied: () => {}, received: () => {} });
-  await c.abrirAviso('consulta'); await c.aceptarYEnviar();
+  await c.enviarPregunta('consulta');
   assert.equal(refreshed, 1); assert.match(f.host.getSnapshot().messages[1].texto, /puede haber consumido cuota/);
 });
 test('GET propio v2 exacto sin query/body; saldo y tokens no recalculados', async () => {
@@ -258,19 +253,16 @@ for (const result of [200, 400, 429, 503, 'timeout', 'red']) {
         : f.api.consultarAsistenteGroq(project, body),
       refresh: () => { const p = f.api.obtenerConsumoAsistente(); notifyGet(); return p; },
       received: () => {}, denied: () => {} });
-    const p = controller.abrirAviso('autocontenida');
-    assert.equal(f.calls[0].options.method, 'GET');
-    assert.match(f.calls[0].url, /\/asistente\/consentimiento$/);
-    f.calls[0].resolve(response(200, { version: 'groq-aviso-v1.0', aceptado: true })); await tick();
-    assert.match(f.calls[1].url, /\/asistente\/consultas$/);
-    if (result === 'red') f.calls[1].reject(Error('network'));
-    else if (result !== 'timeout') f.calls[1].resolve(response(result, result === 200 ? { respuesta: 'Parcial literal.' } : { message: 'safe' }));
+    const p = controller.enviarPregunta('autocontenida');
+    assert.match(f.calls[0].url, /\/asistente\/consultas$/);
+    if (result === 'red') f.calls[0].reject(Error('network'));
+    else if (result !== 'timeout') f.calls[0].resolve(response(result, result === 200 ? { respuesta: 'Parcial literal.' } : { message: 'safe' }));
     await getStarted;
-    assert.equal(f.calls.length, 3); assert.equal(f.calls[1].options.method, 'POST'); assert.equal(f.calls[2].options.method, 'GET');
-    assert.deepEqual(JSON.parse(f.calls[1].options.body), { pregunta: 'autocontenida' });
-    assert.equal(f.calls[2].url, 'https://fixture.invalid/api/v1/asistente/consumo');
-    assert.equal(f.calls[2].options.headers.Authorization, 'Bearer synthetic-jwt');
-    f.calls[2].resolve(response(200, consumption())); await p; assert.equal(f.calls.length, 3);
+    assert.equal(f.calls.length, 2); assert.equal(f.calls[0].options.method, 'POST'); assert.equal(f.calls[1].options.method, 'GET');
+    assert.deepEqual(JSON.parse(f.calls[0].options.body), { pregunta: 'autocontenida' });
+    assert.equal(f.calls[1].url, 'https://fixture.invalid/api/v1/asistente/consumo');
+    assert.equal(f.calls[1].options.headers.Authorization, 'Bearer synthetic-jwt');
+    f.calls[1].resolve(response(200, consumption())); await p; assert.equal(f.calls.length, 2);
     if (result === 200) assert.equal(f.host.getSnapshot().messages[1].texto, 'Parcial literal.');
   });
 }
@@ -282,14 +274,12 @@ for (const action of ['POST', 'DELETE']) {
       accept: () => f.conPlazoAsistente(f.api.aceptarConsentimientoAsistente, 5),
       withdraw: () => f.conPlazoAsistente(f.api.retirarConsentimientoAsistente, 5),
       send: f.api.consultarAsistenteGroq, refresh: async () => {}, denied: () => {}, received: () => {} });
-    if (action === 'POST') {
-      const opening = controller.abrirAviso('consulta');
-      f.calls[0].resolve(response(200, { version: 'groq-aviso-v1.0', aceptado: false })); await opening;
-    } else controller.abrirRetiro();
-    const p = action === 'POST' ? controller.aceptarYEnviar() : controller.confirmarRetiro();
+    if (action === 'POST') controller.leerAviso();
+    else controller.abrirRetiro();
+    const p = action === 'POST' ? controller.aceptarAviso() : controller.confirmarRetiro();
     const mutation = f.calls.at(-1);
     assert.equal(mutation.options.method, action);
-    if (action === 'POST') { assert.deepEqual(JSON.parse(mutation.options.body), { version: 'groq-aviso-v1.0' }); assert.equal(await controller.aceptarYEnviar(), false); }
+    if (action === 'POST') { assert.deepEqual(JSON.parse(mutation.options.body), { version: 'groq-aviso-v1.0' }); assert.equal(await controller.aceptarAviso(), false); }
     else { assert.equal(mutation.options.body, undefined); await controller.confirmarRetiro(); }
     await new Promise(r => setTimeout(r, 15));
     assert.equal(mutation.options.signal.aborted, true);
@@ -308,11 +298,9 @@ for (const action of ['POST', 'DELETE']) {
       accept: () => f.conPlazoAsistente(f.api.aceptarConsentimientoAsistente, 5),
       withdraw: () => f.conPlazoAsistente(f.api.retirarConsentimientoAsistente, 5),
       send: f.api.consultarAsistenteGroq, refresh: async () => {}, denied: () => {}, received: () => {} });
-    if (action === 'POST') {
-      const opening = controller.abrirAviso('consulta');
-      f.calls[0].resolve(response(200, { version: 'groq-aviso-v1.0', aceptado: false })); await opening;
-    } else controller.abrirRetiro();
-    const p = action === 'POST' ? controller.aceptarYEnviar() : controller.confirmarRetiro();
+    if (action === 'POST') controller.leerAviso();
+    else controller.abrirRetiro();
+    const p = action === 'POST' ? controller.aceptarAviso() : controller.confirmarRetiro();
     const mutation = f.calls.at(-1), before = f.calls.length;
     current = false; f.change('otro');
     await p; assert.equal(f.calls.length, before);
