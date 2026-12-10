@@ -89,8 +89,8 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
   }, [host, context, session, esSesionActual, options, queryClient, onDenied, store]);
   const value = consumption.data;
   const busy = !submission || state.phase !== 'idle';
-  // Este snapshot solo describe el proveedor; las consultas directas no dependen de él.
-  const remoteUnavailable = !!value && (!value.proveedorActivo || !value.invocacionDisponible);
+  // Restricciones remotas se describen en Configuración, no como bloqueo local.
+  // Sin extensión local válida no inferir cuota ni disponibilidad desde el proveedor.
   const disponibilidad = consumption.isError ? undefined : value?.disponibilidad;
   const cuotaAgotada = disponibilidad?.local.admisiblePorCuota === false;
   const invalid = !draft.trim() || draft.length > 2000;
@@ -107,8 +107,7 @@ export function ChatComposer({ host, context, session, onDenied, children }: {
       {children}
     </ScrollView>
     {!!state.message && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>{state.message}</Text>}
-    {cuotaAgotada ? <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>La última lectura indica que se alcanzó el límite diario de consultas. Actualiza el consumo en Configuración para comprobarlo de nuevo.</Text>
-      : remoteUnavailable && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>Algunas consultas pueden no estar disponibles por ahora. Puedes intentar una pregunta; cada intento admitido puede consumir cuota.</Text>}
+    {cuotaAgotada && <Text accessibilityLiveRegion="polite" style={{ ...textStyle, paddingHorizontal: 16 }}>La última lectura indica que se alcanzó el límite diario de consultas. Actualiza el consumo en Configuración para comprobarlo de nuevo.</Text>}
     {state.waitSeconds !== null && <Text style={{ ...textStyle, paddingHorizontal: 16 }}>Espera indicada por el servidor: {state.waitSeconds} segundos desde la última comprobación. Su alcance puede ser remoto o compartido. No se reenviará automáticamente.</Text>}
     <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, borderTopWidth: 1, borderTopColor: colors.secondary, backgroundColor: colors.background }}>
       <TextInput accessibilityLabel="Consulta sobre este proyecto" multiline editable={!busy} value={draft}

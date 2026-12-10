@@ -101,7 +101,7 @@ test('GET fallido inicial muestra no disponible, no contador0 ficticio ni pérdi
 for (const options of [{ provider: false }, { available: false }]) {
   test('gate remoto no bloquea preguntas directas ni atribuye causa', async () => {
     const f = fixture(options); await mount(f); const tree = draft(f);
-    assert.equal(send(tree).props.disabled, false); assert.match(text(tree), /Algunas consultas pueden no estar disponibles/);
+    assert.equal(send(tree).props.disabled, false); assert.doesNotMatch(text(tree), /Algunas consultas pueden no estar disponibles/);
     send(tree).props.onPress(); await f.settle(); assert.equal(modalAt(f.render(), 1).props.visible, true);
     assert.equal(f.posts.length, 0); f.cleanup();
   });
@@ -117,6 +117,7 @@ for (const [motivo, esperado] of [['CUARENTENA', /espera de seguridad/], ['RETRY
   test(`restricción remota ${motivo} no bloquea locales`, async () => {
     const f = fixture({ available: false, availability: availability(true, [motivo]) }); await mount(f);
     const tree = draft(f); assert.equal(send(tree).props.disabled, false); assert.match(text(tree), esperado);
+    assert.doesNotMatch(text(tree), /Algunas consultas pueden no estar disponibles/);
     assert.match(text(tree), /última lectura/); f.cleanup();
   });
 }
@@ -248,3 +249,44 @@ test('GET fallido no presenta una restricción anterior como diagnóstico vigent
   assert.doesNotMatch(text(tree), /se alcanzó el límite diario/);
   assert.equal(f.posts.length, 0); f.cleanup();
 });
+
+for (const options of [
+  { availability: { ...availability(true, []), remota: { admisible: true, motivos: [] } } },
+  { provider: false, available: false, availability: availability(true, ['EGRESO_DESACTIVADO']) },
+  { provider: false, available: false },
+  { legacy: true, provider: false, available: false },
+  { legacy: true, available: false },
+]) {
+  test('sin restricción local acreditada no muestra aviso permanente ni inventa autorización', async () => {
+    const f = fixture(options); await mount(f); const tree = draft(f);
+    assert.doesNotMatch(text(tree), /Algunas consultas pueden no estar disponibles|se alcanzó el límite diario/);
+    assert.equal(send(tree).props.disabled, false);
+    send(tree).props.onPress(); await f.settle();
+    assert.equal(modalAt(f.render(), 1).props.visible, true); // consentimiento sigue obligatorio
+    assert.equal(f.posts.length, 0); f.cleanup();
+  });
+}
+test('Groq OFF no oculta cuota local agotada ni el bloqueo de envío', async () => {
+  const f = fixture({ provider: false, available: false,
+    availability: availability(false, ['CONSULTAS_DIARIAS', 'EGRESO_DESACTIVADO']) });
+  await mount(f); const tree = draft(f);
+  assert.match(text(tree), /se alcanzó el límite diario/); assert.equal(send(tree).props.disabled, true);
+  send(tree).props.onPress(); assert.equal(f.posts.length, 0); f.cleanup();
+});
+for (const shared of [true, false]) {
+  test(`POST429 ${shared ? 'compartido' : 'ambiguo'} conserva espera visible sin diagnosticar cuota`, async () => {
+    const f = fixture({ provider: false, available: false, availability: availability(true, ['EGRESO_DESACTIVADO']) });
+    await mount(f); send(draft(f)).props.onPress(); await f.settle();
+    accept(f.render()).props.onPress(); await f.settle();
+    const error = new f.api.AsistenteRequestError('limite', 429);
+    error.retryAfterSeconds = 75; error.limiteCompartido = shared;
+    f.posts[0].reject(error); await f.settle();
+    const tree = draft(f, 'Otra consulta explícita');
+    assert.match(text(tree), /Espera indicada por el servidor:  75/);
+    assert.doesNotMatch(text(tree), /Algunas consultas pueden no estar disponibles|se alcanzó el límite diario/);
+    send(tree).props.onPress(); await f.settle();
+    assert.equal(f.posts.length, shared ? 1 : 2);
+    if (!shared) { f.posts[1].resolve({ respuesta: 'Respuesta sintética.' }); await f.settle(); }
+    assert.equal(f.gets.length, shared ? 2 : 3); f.cleanup();
+  });
+}
