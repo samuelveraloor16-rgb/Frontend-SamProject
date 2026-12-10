@@ -83,6 +83,18 @@ function esEstructuraJson(texto: string): boolean {
   catch { return false; }
 }
 
+/** Solo zona del dispositivo reconocida por Intl; sin persistencia ni default cliente. */
+function cabeceraZonaDispositivo(): Record<string, string> {
+  try {
+    const zone: unknown = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (typeof zone !== 'string' || zone.length > 128
+      || !/^[A-Za-z][A-Za-z0-9._+/-]*$/.test(zone)) return {};
+    const canonical = new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
+    if (!canonical || !/^[A-Za-z][A-Za-z0-9._+/-]*$/.test(canonical)) return {};
+    return { 'X-Sam-Time-Zone': canonical };
+  } catch { return {}; } // Intl ausente/incompleto: el servidor aplica su default explícito.
+}
+
 async function enviarConsulta(proyectoId: string, consulta: ConsultaAsistente, body: ConsultaAsistente | ConsultaGroq,
   signal?: AbortSignal): Promise<RespuestaAsistente> {
   if (typeof proyectoId !== 'string' || !proyectoId || !consulta
@@ -92,7 +104,7 @@ async function enviarConsulta(proyectoId: string, consulta: ConsultaAsistente, b
   try {
     const result = await request<unknown>(`/proyectos/${encodeURIComponent(proyectoId)}/asistente/consultas`, {
       method: 'POST', body, signal,
-      headers: { 'Cache-Control': 'no-store' },
+      headers: { 'Cache-Control': 'no-store', ...cabeceraZonaDispositivo() },
     });
     if (!result || typeof result !== 'object' || Array.isArray(result)
       || Object.keys(result).length !== 1 || !('respuesta' in result)
