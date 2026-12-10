@@ -70,6 +70,7 @@ function fixture({ provider = true, available = true, getFails = false, legacy =
   const { ChatComposer } = load('src/components/ChatComposer.tsx');
   const render = () => { cursor = 0; const tree = ChatComposer({ host, context, session, onDenied }); const callbacks = pending; pending = []; callbacks.forEach(fn => fn()); return tree; };
   return { render, posts, gets, consentCalls, queryOptions, host, api, failGet: () => { fail = true; },
+    setConsumption: value => Object.assign(dto, value),
     settle: () => new Promise(r => setImmediate(r)),
     refocus: () => focusCallback?.('active'),
     cleanup: () => effects.forEach(x => x.cleanup?.()),
@@ -187,4 +188,63 @@ test('configuración abre y cierra con back sin enviar ni consultar periódicame
   modalAt(tree, 0).props.onRequestClose(); tree = f.render();
   assert.equal(modalAt(tree, 0).props.visible, false); assert.equal(f.gets.length, reads); assert.equal(f.posts.length, 0);
   assert.equal(f.queryOptions.at(-1).refetchInterval, undefined); f.cleanup();
+});
+
+for (const motivo of ['EGRESO_DESACTIVADO', 'CONCURRENCIA', 'RESTRICCION_REMOTA_SIN_PLAZO',
+  'CUARENTENA_O_RETRY_AFTER', 'RPD', 'TPM', 'TPD', 'ESTADO_ADMISION_NO_VERIFICABLE']) {
+  test(`snapshot ${motivo}: cuota directa disponible no garantiza respuesta ni bloquea el editor`, async () => {
+    const f = fixture({ available: false, availability: availability(true, [motivo]) });
+    await mount(f); const tree = draft(f);
+    assert.equal(send(tree).props.disabled, false);
+    assert.match(text(tree), /no explican necesariamente un intento anterior/);
+    assert.doesNotMatch(text(tree), /motivo no se reconoce/);
+    assert.equal(f.posts.length, 0); f.cleanup();
+  });
+}
+test('éxito y dos 503: contador literal 2/10, no cuenta intentos ni atribuye el fallo al saldo', async () => {
+  const f = fixture({ available: false, availability: availability(true, ['CUARENTENA']) });
+  await mount(f); send(draft(f)).props.onPress(); await f.settle();
+  accept(f.render()).props.onPress(); await f.settle();
+  f.setConsumption({ consultas: { consumidas: 1, limite: 10, saldoEfectivo: 0 } });
+  f.posts[0].resolve({ respuesta: 'Respuesta sintética.' }); await f.settle();
+  for (const [index, consumidas] of [[1, 2], [2, 2]]) {
+    send(draft(f, 'Otra pregunta autocontenida')).props.onPress(); await f.settle();
+    assert.equal(modalAt(f.render(), 1).props.visible, false);
+    f.setConsumption({ consultas: { consumidas, limite: 10, saldoEfectivo: 0 } });
+    f.posts[index].reject(new f.api.AsistenteRequestError('no_disponible', 503)); await f.settle();
+  }
+  const tree = draft(f);
+  assert.match(text(tree), /Consultas de hoy:  2  \/  10/);
+  assert.equal(send(tree).props.disabled, false);
+  assert.equal(f.posts.length, 3); assert.equal(f.gets.length, 4);
+  assert.equal(f.consentCalls.filter(x => x === 'POST').length, 1);
+  const messages = f.host.getSnapshot().messages;
+  assert.equal(messages[1].texto, 'Respuesta sintética.');
+  assert.match(messages[3].texto, /puede haber consumido cuota/);
+  assert.match(messages[5].texto, /puede haber consumido cuota/);
+  assert.doesNotMatch(messages[5].texto, /cuarentena|tokens agotados|límite diario/i); f.cleanup();
+});
+test('refresh tras rechazo cambia disponibilidad local; otro refresh permite enviar sin restas cliente', async () => {
+  const f = fixture({ availability: availability(true, []) }); await mount(f);
+  send(draft(f)).props.onPress(); await f.settle(); accept(f.render()).props.onPress(); await f.settle();
+  f.setConsumption({ consultas: { consumidas: 10, limite: 10, saldoEfectivo: 0 },
+    disponibilidad: availability(false, ['CONSULTAS_DIARIAS']) });
+  f.posts[0].reject(new f.api.AsistenteRequestError('limite', 429)); await f.settle();
+  assert.equal(send(draft(f)).props.disabled, true);
+  f.setConsumption({ consultas: { consumidas: 0, limite: 10, saldoEfectivo: 0 },
+    disponibilidad: availability(true, ['TOKENS_GLOBAL']) });
+  const refresh = nodes(f.render()).find(n => n.props?.accessibilityLabel === 'Actualizar consumo');
+  await refresh.props.onPress(); await f.settle();
+  assert.equal(send(draft(f)).props.disabled, false);
+  assert.match(text(f.render()), /Consultas de hoy:  0  \/  10/);
+  assert.equal(f.posts.length, 1); f.cleanup();
+});
+test('GET fallido no presenta una restricción anterior como diagnóstico vigente', async () => {
+  const f = fixture({ availability: availability(false, ['CONSULTAS_DIARIAS']) }); await mount(f);
+  assert.equal(send(draft(f)).props.disabled, true);
+  f.failGet(); f.refocus(); await f.settle(); const tree = draft(f);
+  assert.equal(send(tree).props.disabled, false);
+  assert.match(text(tree), /última lectura puede estar desactualizada/);
+  assert.doesNotMatch(text(tree), /se alcanzó el límite diario/);
+  assert.equal(f.posts.length, 0); f.cleanup();
 });
