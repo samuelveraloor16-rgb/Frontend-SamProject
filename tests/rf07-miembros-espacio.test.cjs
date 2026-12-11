@@ -1,0 +1,235 @@
+/** RF07 focal: handlers originales/JSX instrumentado, sin red ni renderer nativo. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { QueryClient, QueryObserver } = require('@tanstack/react-query');
+function load(file, deps = {}) {
+  const exports = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(`src/${file}`, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText, { exports, URLSearchParams, require: name => {
+    assert.ok(name in deps, `Import no permitido: ${name}`); return deps[name];
+  } });
+  return exports;
+}
+const plain = x => JSON.parse(JSON.stringify(x));
+class ApiRequestError extends Error { constructor(statusCode) { super('detalle técnico que no debe mostrarse'); this.statusCode = statusCode; } }
+const logic = load('lib/miembrosEspacio.ts', { '../api/client': { ApiRequestError } });
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+const flush = async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); };
+const miembro = { usuarioId: 'otro', nombre: 'Persona QA', email: 'qa@example.invalid', rol: 'MIEMBRO' };
+const sello = { usuarioId: 'yo', generation: 1, tokenVersion: 2 };
+const page = (pagina = 1, datos = [miembro]) => ({ datos, meta: { pagina, tamanoPagina: 20, total: 21, totalPaginas: 2 } });
+const jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+const native = Object.fromEntries(['ActivityIndicator', 'Modal', 'Pressable', 'Text', 'View'].map(k => [k, k]));
+function nodes(tree) {
+  if (!tree || typeof tree !== 'object') return [];
+  if (Array.isArray(tree)) return tree.flatMap(nodes);
+  return [tree, ...nodes(tree.props?.children)];
+}
+const button = (tree, label) => nodes(tree).find(n => n.type === 'Pressable' && n.props.accessibilityLabel === label);
+const text = tree => nodes(tree).filter(n => n.type === 'Text').map(n => JSON.stringify(n.props.children)).join(' ');
+function harness({ admin = true, personal = false, self = false, request = async () => ({}), status = 0 } = {}) {
+  let cursor = 0, current = true, focused = true, generation = 1, queryOptions;
+  const values = [], calls = [], nav = [], invalidations = [];
+  const refetch = async () => { calls.push(['refetch']); return {}; };
+  const query = { isSuccess: true, isError: !!status, error: new ApiRequestError(status), isFetching: false, isPending: false, refetch };
+  const client = { cancelQueries: async ({ queryKey }) => invalidations.push(['cancel', plain(queryKey)]),
+    invalidateQueries: async ({ queryKey }) => invalidations.push(['invalidate', plain(queryKey)]),
+    removeQueries: ({ queryKey }) => invalidations.push(['remove', plain(queryKey)]),
+    resetQueries: async ({ queryKey }) => invalidations.push(['reset', plain(queryKey)]) };
+  const react = {
+    useState(initial) { const i = cursor++; if (!(i in values)) values[i] = initial; return [values[i], next => { values[i] = typeof next === 'function' ? next(values[i]) : next; }]; },
+    useRef(initial) { const i = cursor++; return values[i] ?? (values[i] = { current: initial }); },
+    useMemo(fn, deps) { const i = cursor++; if (!values[i] || deps.some((d, j) => d !== values[i].deps[j])) values[i] = { deps, value: fn() }; return values[i].value; },
+    useCallback(fn) { return fn; },
+    useLayoutEffect(fn) { fn(); },
+    useSyncExternalStore(_subscribe, snapshot) { return snapshot(); },
+  };
+  const props = { espacioId: 'equipo', espacio: { id: 'equipo', esPersonal: personal }, esAdmin: admin,
+    onInvitar: () => calls.push(['invitar']), onRevocarAdmin: () => { props.esAdmin = false; calls.push(['revocar']); } };
+  const Component = load('components/MiembrosEspacioSection.tsx', {
+    react, 'react/jsx-runtime': jsx, 'react-native': native,
+    '@react-navigation/native': { useNavigation: () => ({ isFocused: () => focused, reset: x => nav.push(plain(x)) }), useFocusEffect() {} },
+    '@tanstack/react-query': { useQueryClient: () => client, useQuery: options => {
+      queryOptions = options; return { ...query, data: page(options.queryKey.at(-1), [{ ...miembro, ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]) };
+    } },
+    '../api/client': { ApiRequestError },
+    '../api/espacios': Object.fromEntries(['listarMiembrosEspacio', 'cambiarRolMiembro', 'quitarMiembro', 'salirEspacio'].map(name => [name, (...args) => { calls.push([name, ...args]); return request(); }])),
+    '../hooks/useInvitaciones': { useSesionInvitaciones: () => ({ sello, vigente: () => generation === sello.generation }) },
+    '../lib/miembrosEspacio': logic,
+    '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => { const captured = current; return () => captured && current && focused; } }) },
+    '../theme/colors': { colors: { primary: '#245B4A' } },
+  }).MiembrosEspacioSection;
+  const render = () => { cursor = 0; return Component(props); };
+  return { render, calls, nav, invalidations, props, query, options: () => queryOptions,
+    expire: () => { generation++; }, blur: () => { current = false; focused = false; } };
+}
+
+test('API: directorio paginado, PATCH body exacto, DELETE usuario y me sin body', async () => {
+  const calls = [], signal = new AbortController().signal;
+  const api = load('api/espacios.ts', { './client': { request: async (...args) => { calls.push(args); return page(2); } } });
+  assert.equal((await api.listarMiembrosEspacio('equipo', 2, signal)).meta.total, 21);
+  await api.cambiarRolMiembro('equipo', 'otro', 'ADMINISTRADOR');
+  await api.quitarMiembro('equipo', 'otro'); await api.salirEspacio('equipo');
+  assert.equal(calls[0][0], '/espacios/equipo/miembros?page=2&pageSize=20');
+  assert.equal(calls[0][1].signal, signal);
+  assert.deepEqual(plain(calls.slice(1)), [
+    ['/espacios/equipo/miembros/otro', { method: 'PATCH', body: { rol: 'ADMINISTRADOR' } }],
+    ['/espacios/equipo/miembros/otro', { method: 'DELETE' }], ['/espacios/equipo/miembros/me', { method: 'DELETE' }],
+  ]);
+});
+test('directorio nombre/correo/rol para miembro, sin controles admin; permite salir', () => {
+  const h = harness({ admin: false }); const tree = h.render();
+  assert.match(text(tree), /Persona QA/); assert.match(text(tree), /qa@example.invalid/); assert.match(text(tree), /Miembro/);
+  assert.equal(button(tree, 'Cambiar rol de Persona QA'), undefined);
+  assert.equal(button(tree, 'Invitar miembros por correo'), undefined);
+  assert.ok(button(tree, 'Salir del espacio'));
+});
+test('paginación manual muestra total backend, no convierte primera página en total', () => {
+  const h = harness(); let tree = h.render();
+  assert.match(text(tree), /21/); assert.equal(h.options().queryKey.at(-1), 1);
+  button(tree, 'Página siguiente de miembros').props.onPress(); tree = h.render();
+  assert.equal(h.options().queryKey.at(-1), 2); assert.equal(button(tree, 'Página siguiente de miembros'), undefined);
+  button(tree, 'Página anterior de miembros').props.onPress(); h.render(); assert.equal(h.options().queryKey.at(-1), 1);
+});
+test('query está ligada a cuenta/generación, rechaza resultado tardío tras cambio de sesión', async () => {
+  const wait = deferred(); const h = harness({ request: () => wait.promise }); h.render();
+  assert.deepEqual(plain(h.options().queryKey.slice(0, 5)), ['miembros-espacio', 'equipo', 'yo', 1, 2]);
+  const pending = h.options().queryFn({ signal: undefined }); h.expire(); wait.resolve(page());
+  await assert.rejects(pending, /Sesión no vigente/);
+});
+test('ajeno404 no muestra datos cacheados ni habilita mutaciones, mensaje sin JSON', () => {
+  const h = harness({ status: 404 }); const tree = h.render();
+  assert.doesNotMatch(text(tree), /qa@example.invalid|detalle técnico/);
+  assert.match(text(tree), /no están disponibles/);
+  assert.equal(button(tree, 'Invitar miembros por correo').props.disabled, true);
+});
+test('invitar en Miembros reutiliza callback existente sin crear membresía ni requests', () => {
+  const h = harness(); button(h.render(), 'Invitar miembros por correo').props.onPress();
+  assert.deepEqual(h.calls, [['invitar']]); assert.equal(h.invalidations.length, 0);
+});
+test('roles: abre confirmación, cancelar no hace PATCH; aceptar manda rol elegido una vez', async () => {
+  const wait = deferred(); const h = harness({ request: () => wait.promise });
+  button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  button(h.render(), 'Cancelar gestión de miembro').props.onPress(); assert.equal(h.calls.length, 0);
+  button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  const confirm = button(h.render(), 'Confirmar gestión de miembro'); confirm.props.onPress(); confirm.props.onPress();
+  assert.deepEqual(h.calls, [['cambiarRolMiembro', 'equipo', 'otro', 'ADMINISTRADOR']]);
+  assert.equal(button(h.render(), 'Confirmar gestión de miembro').props.disabled, true);
+  wait.resolve({ rol: 'ADMINISTRADOR' }); await flush();
+  assert.match(text(h.render()), /Rol actualizado correctamente/);
+  assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === 'espacios'));
+});
+test('409 último admin se muestra sin deducirlo de la página ni reintentar PATCH', async () => {
+  const h = harness({ self: true, request: async () => { throw new ApiRequestError(409); } });
+  button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.match(text(h.render()), /Debe quedar al menos un administrador/);
+  assert.equal(h.calls.filter(x => x[0] === 'cambiarRolMiembro').length, 1); assert.equal(h.nav.length, 0);
+});
+test('autodegradación revoca controles admin y refresca detalle/espacios/directorio', async () => {
+  const h = harness({ self: true }); button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.equal(h.props.esAdmin, false); assert.equal(button(h.render(), 'Invitar miembros por correo'), undefined);
+  for (const key of ['espacio', 'espacios', 'miembros-espacio', 'proyectos', 'invitaciones']) {
+    assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === key), key);
+  }
+});
+for (const tipo of ['quitar', 'salir']) {
+  test(`${tipo}: cancelación cero requests, aceptación DELETE y refresco/navegación apropiados`, async () => {
+    const h = harness(); const label = tipo === 'quitar' ? 'Eliminar a Persona QA del espacio' : 'Salir del espacio';
+    button(h.render(), label).props.onPress(); button(h.render(), 'Cancelar gestión de miembro').props.onPress();
+    assert.equal(h.calls.length, 0);
+    button(h.render(), label).props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+    assert.equal(h.calls[0][0], tipo === 'quitar' ? 'quitarMiembro' : 'salirEspacio');
+    if (tipo === 'salir') {
+      assert.deepEqual(h.nav, [{ index: 0, routes: [{ name: 'Principal', params: { screen: 'Inicio' } }] }]);
+      assert.ok(h.invalidations.some(([a, k]) => a === 'remove' && k[0] === 'proyectos'));
+      assert.ok(h.invalidations.some(([a, k]) => a === 'reset' && k[0] === 'espacios'));
+    } else { assert.equal(h.nav.length, 0); assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === 'espacios')); }
+  });
+}
+test('autobaja por ruta admin también sale al Inicio', async () => {
+  const h = harness({ self: true }); button(h.render(), 'Eliminar a Persona QA del espacio').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush(); assert.equal(h.nav.length, 1);
+});
+test('personal: sin salir/quitar, rol se mantiene sujeto al backend', () => {
+  const h = harness({ personal: true }); const tree = h.render();
+  assert.equal(button(tree, 'Salir del espacio'), undefined); assert.equal(button(tree, 'Eliminar a Persona QA del espacio'), undefined);
+  assert.ok(button(tree, 'Cambiar rol de Persona QA'));
+});
+test('permiso revocado mientras confirmación abierta bloquea handler antiguo', async () => {
+  const h = harness(); button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  const old = button(h.render(), 'Confirmar gestión de miembro'); h.props.esAdmin = false; h.render();
+  old.props.onPress(); await flush(); assert.equal(h.calls.length, 0);
+});
+test('403 backend revoca admin, actualiza caché y no publica detalles técnicos', async () => {
+  const h = harness({ request: async () => { throw new ApiRequestError(403); } });
+  button(h.render(), 'Cambiar rol de Persona QA').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.equal(h.props.esAdmin, false); assert.match(text(h.render()), /Ya no tienes permiso/); assert.doesNotMatch(text(h.render()), /detalle técnico/);
+});
+for (const fail of [false, true]) {
+  test(`logout/nueva generación durante ${fail ? 'error' : 'éxito'} no navega, invalida ni revoca nueva cuenta`, async () => {
+    const wait = deferred(); const h = harness({ request: () => wait.promise });
+    button(h.render(), 'Salir del espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+    h.expire(); if (fail) wait.reject(new ApiRequestError(403)); else wait.resolve(); await flush();
+    assert.equal(h.nav.length, 0); assert.equal(h.invalidations.length, 0); assert.equal(h.props.esAdmin, true);
+  });
+}
+test('desenfoque conserva invalidación misma sesión, no navega ni anuncia resultado tardío', async () => {
+  const wait = deferred(); const h = harness({ request: () => wait.promise });
+  button(h.render(), 'Salir del espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+  h.blur(); wait.resolve(); await flush(); assert.equal(h.nav.length, 0); assert.ok(h.invalidations.length > 0);
+  assert.doesNotMatch(text(h.render()), /Has salido/);
+});
+test('invalidaciones reales no inventan totales ni afectan perfil; salida purga descendientes', async () => {
+  const c = new QueryClient();
+  c.setQueryData(['espacios', 'lista'], { pages: [page()], pageParams: [1] });
+  c.setQueryData(['espacio', 'equipo'], { totalMiembros: 21 }); c.setQueryData(['proyectos', 'equipo'], page());
+  c.setQueryData(['tarea', 'privada'], { titulo: 'solo fixture' }); c.setQueryData(['perfil'], { nombre: 'Fixture' });
+  await logic.refrescarTrasMiembro(c, 'equipo', () => true);
+  assert.equal(c.getQueryData(['espacio', 'equipo']).totalMiembros, 21);
+  assert.equal(c.getQueryState(['proyectos', 'equipo']).isInvalidated, true);
+  await logic.refrescarTrasMiembro(c, 'equipo', () => true, true);
+  assert.equal(c.getQueryData(['tarea', 'privada']), undefined); assert.equal(c.getQueryData(['espacio', 'equipo']), undefined);
+  assert.deepEqual(c.getQueryData(['perfil']), { nombre: 'Fixture' }); c.clear();
+});
+test('cambio de cuenta durante cancelQueries evita cualquier invalidación/eliminación posterior', async () => {
+  let current = true; const wait = deferred(), calls = [];
+  const job = logic.refrescarTrasMiembro({ cancelQueries: () => wait.promise, invalidateQueries: () => calls.push('invalidate'), removeQueries: () => calls.push('remove') }, 'equipo', () => current, true);
+  current = false; wait.resolve(); await job; assert.deepEqual(calls, []);
+});
+test('integración conserva InvitarModal previo y toast/cierre, no añade membresía de proyecto', () => {
+  const src = fs.readFileSync('src/screens/EspacioScreen.tsx', 'utf8');
+  assert.match(src, /<MiembrosEspacioSection/); assert.match(src, /onInvitar=\{\(\) => setModalInvitar\(true\)\}/);
+  assert.match(src, /ToastAndroid.show\('Invitación enviada correctamente'/);
+  assert.doesNotMatch(fs.readFileSync('src/components/MiembrosEspacioSection.tsx', 'utf8'), /crearProyecto|asignar|\/proyectos\//);
+});
+for (const tipo of ['quitar', 'salir']) test(`409 al ${tipo}: no navega ni purga como si la baja hubiera ocurrido`, async () => {
+  const h = harness({ self: true, request: async () => { throw new ApiRequestError(409); } });
+  button(h.render(), tipo === 'quitar' ? 'Eliminar a Persona QA del espacio' : 'Salir del espacio').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.match(text(h.render()), /Debe quedar al menos un administrador/);
+  assert.equal(h.nav.length, 0); assert.equal(h.invalidations.some(([action]) => action === 'remove'), false);
+  assert.equal(h.calls.length, 1);
+});
+test('confirmación capturada antes de logout no manda ninguna solicitud después', async () => {
+  const h = harness(); button(h.render(), 'Salir del espacio').props.onPress();
+  const old = button(h.render(), 'Confirmar gestión de miembro'); h.expire(); old.props.onPress(); await flush();
+  assert.equal(h.calls.length, 0); assert.equal(h.nav.length, 0);
+});
+test('salida restablece lista activa de Inicio y vuelve a consultar datos del servidor', async () => {
+  const c = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let reads = 0;
+  const observer = new QueryObserver(c, { queryKey: ['espacios', 'lista'], queryFn: async () => {
+    reads++; return { datos: reads === 1 ? [{ id: 'equipo' }] : [], meta: { total: reads === 1 ? 1 : 0 } };
+  } });
+  const unsubscribe = observer.subscribe(() => {}); await observer.refetch();
+  assert.equal(observer.getCurrentResult().data.meta.total, 1);
+  await logic.refrescarTrasMiembro(c, 'equipo', () => true, true);
+  assert.equal(reads, 2); assert.equal(observer.getCurrentResult().data.meta.total, 0);
+  unsubscribe(); c.clear();
+});

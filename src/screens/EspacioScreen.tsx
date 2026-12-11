@@ -32,6 +32,7 @@ import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { useAuth } from '../auth/AuthContext';
 import { useOperacionInvitacion, useSesionInvitaciones } from '../hooks/useInvitaciones';
 import { refrescarTrasInvitacion } from '../lib/invitaciones';
+import { MiembrosEspacioSection } from '../components/MiembrosEspacioSection';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Espacio'>;
@@ -165,23 +166,10 @@ export function EspacioScreen() {
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.primary} />
             </Pressable>
-            {esAdmin ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Invitar miembros por correo"
-                onPress={() => setModalInvitar(true)}
-                className="mb-4 flex-row items-center gap-3 rounded-2xl border border-tertiary bg-[#FBF9EE] px-4 py-3 active:opacity-80"
-              >
-                <Ionicons name="mail-outline" size={20} color={colors.text} />
-                <View className="flex-1">
-                  <Text className="text-[14px] font-semibold text-text">Invitar miembros</Text>
-                  <Text className="text-[12px] text-text opacity-70">
-                    Solo administradores · para cuentas ya registradas
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.text} />
-              </Pressable>
-            ) : null}
+            <MiembrosEspacioSection key={`${auth.usuario?.id}:${espacioId}`}
+              espacioId={espacioId} espacio={espacio} esAdmin={esAdmin}
+              onInvitar={() => setModalInvitar(true)}
+              onRevocarAdmin={() => setDenegado(espacioId)} />
             <View className="mb-2 flex-row items-end justify-between">
               <Text className="text-[13px] font-semibold text-text opacity-70">Proyectos</Text>
               {!proyectosQuery.isLoading ? (

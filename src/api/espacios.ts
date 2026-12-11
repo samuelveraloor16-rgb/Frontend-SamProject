@@ -5,6 +5,7 @@ import type {
   BandejaResponse,
   Espacio,
   InvitacionCreada,
+  MiembroEspacio,
   Paginated,
   RolEspacio,
   TareaFiltros,
@@ -22,6 +23,23 @@ export function crearEspacio(nombre: string): Promise<Espacio> {
 
 export function obtenerEspacio(id: string): Promise<Espacio> {
   return request<Espacio>(`/espacios/${id}`);
+}
+
+/** Contrato vigente: Backend-SamProject/docs/MIEMBROS_ESPACIO_RF07.md. */
+export function listarMiembrosEspacio(id: string, page = 1, signal?: AbortSignal): Promise<Paginated<MiembroEspacio>> {
+  return request(`/espacios/${encodeURIComponent(id)}/miembros?page=${page}&pageSize=20`, { signal });
+}
+
+export function cambiarRolMiembro(id: string, usuarioId: string, rol: RolEspacio): Promise<{ usuarioId: string; espacioId: string; rol: RolEspacio }> {
+  return request(`/espacios/${encodeURIComponent(id)}/miembros/${encodeURIComponent(usuarioId)}`, { method: 'PATCH', body: { rol } });
+}
+
+export function quitarMiembro(id: string, usuarioId: string): Promise<void> {
+  return request(`/espacios/${encodeURIComponent(id)}/miembros/${encodeURIComponent(usuarioId)}`, { method: 'DELETE' });
+}
+
+export function salirEspacio(id: string): Promise<void> {
+  return request(`/espacios/${encodeURIComponent(id)}/miembros/me`, { method: 'DELETE' });
 }
 
 /** Solo nombre; ADMINISTRADOR, también en el espacio personal (§2). */

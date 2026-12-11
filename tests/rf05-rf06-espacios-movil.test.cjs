@@ -292,6 +292,7 @@ function screenHarness() {
   const query = { data: espacio(), isSuccess: true, isFetchedAfterMount: true, isFetching: false,
     refetch: async () => { refreshed++; return { isSuccess: !query.isError }; } };
   const Screen = load('screens/EspacioScreen.tsx', {
+    '../components/MiembrosEspacioSection': { MiembrosEspacioSection: 'MiembrosEspacioSection' },
     react: state.react, 'react/jsx-runtime': jsx, 'react-native': native,
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     '@react-navigation/native': { useRoute: () => ({ params: { espacioId: 'personal' } }), useNavigation: () => ({}) },

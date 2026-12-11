@@ -169,6 +169,9 @@ function uiFixture(rootFile, options = {}) {
     '../components/ScreenHeader': { ScreenHeader: 'ScreenHeader' },
     '../components/PickerModal': { PickerModal: 'PickerModal' },
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
+    // El directorio RF07 tiene su propia suite; aquí se prueba el callback al modal previo.
+    '../components/MiembrosEspacioSection': { MiembrosEspacioSection: ({ esAdmin, onInvitar }) => esAdmin
+      ? { type: 'Pressable', props: { accessibilityLabel: 'Invitar miembros por correo', onPress: onInvitar } } : null },
     '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => user === 'A' }) },
     '../api/espacios': { invitarMiembro: (id, input) => { requests.push(['enviar', id, input]); return wait.promise; } },
     '../api/invitaciones': { listarInvitaciones: async () => page(),
@@ -187,7 +190,8 @@ function uiFixture(rootFile, options = {}) {
       if (!node || typeof node !== 'object') return node;
       if (Array.isArray(node)) return node.map((x, i) => expand(x, key + ':' + i));
       if (typeof node.type === 'function') return run(node.type, node.props, key + '/' + node.type.name + ':' + (node.props?.key ?? ''));
-      return { ...node, props: { ...node.props, children: expand(node.props?.children, key + '/children') } };
+      return { ...node, props: { ...node.props, children: expand(node.props?.children, key + '/children'),
+        ...(node.props?.ListHeaderComponent ? { ListHeaderComponent: expand(node.props.ListHeaderComponent, key + '/header') } : {}) } };
     }
     const tree = run(Component, props, 'root');
     for (const [key, o] of owners) if (!seen.has(key)) { o.effects.forEach(x => x?.cleanup?.()); owners.delete(key); }
