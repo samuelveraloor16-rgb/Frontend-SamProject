@@ -32,7 +32,8 @@ import {
   finMesUTC,
   finSemanaUTC,
   formatDiaMes,
-  hoyClaveUTC,
+  hoyClaveLocal,
+  moverDias,
   inicioMesUTC,
   inicioSemanaUTC,
   iniciales,
@@ -40,6 +41,7 @@ import {
 } from '../lib/calendario';
 import type { RootStackParamList } from '../navigation/types';
 import type { EstadoTarea, Tarea } from '../api/types';
+import { claveDia, formatFechaHora, zonaDispositivo } from '../lib/fechas';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Calendario'>;
@@ -124,7 +126,7 @@ function etiquetaEstado(estado: EstadoTarea): string {
  * Calendario del espacio (RF-18): vista mensual y semanal (react-native-calendars),
  * puntos por día (verde = tareas, rojo = vencidas) y lista de tareas del día
  * seleccionado. La ventana que se pide al backend sigue al mes o a la semana
- * visible (`desde` = primer día, `hasta` = último, ambos UTC e inclusivos).
+ * visible. La consulta amplía un día UTC en cada borde para cubrir zonas y DST.
  * Las tareas HECHA se incluyen; los proyectos archivados no llegan (lo filtra el backend).
  */
 export function CalendarioScreen() {
@@ -133,7 +135,8 @@ export function CalendarioScreen() {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
 
-  const hoy = hoyClaveUTC();
+  const zona = zonaDispositivo();
+  const hoy = hoyClaveLocal();
   const [modo, setModo] = useState<Modo>('mensual');
   const [fechaSeleccionada, setFechaSeleccionada] = useState(hoy);
   const [mesVisible, setMesVisible] = useState(inicioMesUTC(hoy));
@@ -141,14 +144,15 @@ export function CalendarioScreen() {
   /** Ventana efectiva: mes completo visible o semana (lunes–domingo) del día seleccionado. */
   const desde = modo === 'mensual' ? mesVisible : inicioSemanaUTC(fechaSeleccionada);
   const hasta = modo === 'mensual' ? finMesUTC(mesVisible) : finSemanaUTC(fechaSeleccionada);
+  const desdeUTC = moverDias(desde, -1), hastaUTC = moverDias(hasta, 1);
 
   const espacioQuery = useQuery({
     queryKey: ['espacio', espacioId],
     queryFn: () => obtenerEspacio(espacioId),
   });
   const calendarioQuery = useQuery({
-    queryKey: ['calendario', espacioId, desde, hasta],
-    queryFn: () => obtenerCalendarioCompleto(espacioId, { desde, hasta }),
+    queryKey: ['calendario', espacioId, desdeUTC, hastaUTC, zona],
+    queryFn: () => obtenerCalendarioCompleto(espacioId, { desde: desdeUTC, hasta: hastaUTC }),
   });
 
   const cambiarEstado = useMutation({
@@ -161,14 +165,18 @@ export function CalendarioScreen() {
     },
   });
 
-  const tareas = useMemo(() => calendarioQuery.data?.datos ?? [], [calendarioQuery.data]);
+  const tareas = useMemo(() => (calendarioQuery.data?.datos ?? []).filter(t => {
+    const dia = claveDia(t.fechaLimite, zona);
+    return dia !== null && dia >= desde && dia <= hasta;
+  }), [calendarioQuery.data, zona, desde, hasta]);
   const meta = calendarioQuery.data?.meta;
 
   const markedDates = useMemo<MarkedDates>(() => {
     const porDia = new Map<string, { vencidas: number }>();
     for (const tarea of tareas) {
       if (!tarea.fechaLimite) continue;
-      const clave = tarea.fechaLimite.slice(0, 10);
+      const clave = claveDia(tarea.fechaLimite, zona);
+      if (!clave) continue;
       const entry = porDia.get(clave) ?? { vencidas: 0 };
       if (tarea.vencida) entry.vencidas += 1;
       porDia.set(clave, entry);
@@ -192,11 +200,11 @@ export function CalendarioScreen() {
       selectedTextColor: '#F7F8F5',
     };
     return marcadas;
-  }, [tareas, fechaSeleccionada]);
+  }, [tareas, fechaSeleccionada, zona]);
 
   const tareasDelDia = useMemo(
-    () => tareas.filter((t) => t.fechaLimite?.slice(0, 10) === fechaSeleccionada),
-    [tareas, fechaSeleccionada],
+    () => tareas.filter((t) => claveDia(t.fechaLimite, zona) === fechaSeleccionada),
+    [tareas, fechaSeleccionada, zona],
   );
 
   const irAHoy = () => {
@@ -290,9 +298,9 @@ export function CalendarioScreen() {
         {/* Ventana efectiva + total del rango (meta del backend, RF-18) */}
         {meta ? (
           <Text className="mt-2 px-1 text-[12px] leading-4 text-text opacity-75">
-            {meta.totalDePorTareas === 1 ? '1 tarea' : `${meta.totalDePorTareas} tareas`} con fecha
-            límite {modo === 'mensual' ? 'este mes' : 'esta semana'}
-            {meta.desde && meta.hasta ? ` · ${formatDiaMes(meta.desde)} – ${formatDiaMes(meta.hasta)}` : ''}
+            Horario: {zona}. {meta.totalDePorTareas} tareas en el intervalo consultado al servidor
+            {meta.desde && meta.hasta ? ` (${formatDiaMes(meta.desde)} – ${formatDiaMes(meta.hasta)}, UTC)` : ''}.
+            Los días visibles se agrupan en tu horario.
           </Text>
         ) : null}
       </View>
@@ -496,6 +504,7 @@ function CalendarioTareaRow({
         >
           {tarea.titulo}
         </Text>
+        {tarea.fechaLimite && <Text className="mt-1 text-[13px] text-text">{formatFechaHora(tarea.fechaLimite)}</Text>}
 
         <View className="mt-1.5 flex-row flex-wrap items-center gap-1.5">
           <PrioridadBadge prioridad={tarea.prioridad} />

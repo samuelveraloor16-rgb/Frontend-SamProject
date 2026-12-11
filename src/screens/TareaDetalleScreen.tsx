@@ -421,6 +421,7 @@ function DetalleContenido({
             }}
             disabled={soloLectura || guardar.isPending}
           />
+          {tarea.fechaLimite && <Text className="mb-3 text-[13px] text-text">Guardada: {formatFechaCorta(tarea.fechaLimite)}. Si no cambias el día, se conserva la hora.</Text>}
           {fechaInvalida ? (
             <Text className="mb-3 text-[13px] leading-5 text-[#B3261E]">
               Usa el formato AAAA-MM-DD con una fecha válida (p. ej. 2026-12-01).

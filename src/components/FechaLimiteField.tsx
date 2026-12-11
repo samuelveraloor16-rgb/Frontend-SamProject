@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { entradaAIso } from '../lib/fechaEntrada';
 import { colors } from '../theme/colors';
+import { zonaDispositivo } from '../lib/fechas';
 
 type Props = {
   value: string;
@@ -85,6 +86,7 @@ export function FechaLimiteField({ value, onChange, disabled = false }: Props) {
   return (
     <View className="mb-4">
       <Text className="mb-1.5 text-[13px] font-semibold text-text">Fecha límite (opcional)</Text>
+      <Text className="mb-2 text-[12px] text-text">Al elegir un día se guarda su inicio en {zonaDispositivo()}.</Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Fecha límite: ${label}`}

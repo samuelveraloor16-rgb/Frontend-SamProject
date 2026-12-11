@@ -9,6 +9,7 @@ import { aceptarInvitacionInterna, rechazarInvitacionInterna, type BandejaInvita
 import { useListaInvitaciones, useOperacionInvitacion } from '../hooks/useInvitaciones';
 import { mensajeInvitacion, refrescarTrasInvitacion } from '../lib/invitaciones';
 import { colors } from '../theme/colors';
+import { formatFechaHora, zonaDispositivo } from '../lib/fechas';
 
 export function InvitacionesScreen() {
   const [bandeja, setBandeja] = useState<BandejaInvitaciones>('recibidas');
@@ -62,6 +63,7 @@ function InvitacionesLista({ bandeja, pagina, setPagina, cambiar }: {
         </Pressable>)}
       </View>
       <Text className="mb-3 text-[14px] leading-5 text-text">Solo se muestran invitaciones pendientes vigentes. No se envían correos externos. Actualiza aquí o vuelve a esta pantalla para comprobar cambios.</Text>
+      <Text className="mb-3 text-[13px] text-text">Horario: {zonaDispositivo()}</Text>
       {bandeja === 'enviadas' && <Text className="mb-3 text-[14px] text-text">Verás las que enviaste en espacios donde sigues siendo administrador.</Text>}
       <Pressable accessibilityRole="button" accessibilityLabel="Actualizar invitaciones" onPress={() => { void query.refetch(); }} className="mb-3 min-h-[48px] justify-center">
         <Text className="font-semibold text-primary">Actualizar invitaciones</Text>
@@ -77,7 +79,7 @@ function InvitacionesLista({ bandeja, pagina, setPagina, cambiar }: {
         <Text className="text-[18px] font-semibold text-primary">{inv.espacio.nombre}</Text>
         <Text className="mt-2 text-[14px] text-text">Rol: {inv.rol === 'ADMINISTRADOR' ? 'Administrador' : 'Miembro'}</Text>
         {bandeja === 'enviadas' && <Text className="mt-1 text-[14px] text-text">Para: {inv.email}</Text>}
-        <Text className="mt-1 text-[13px] text-text">Pendiente · Vence el {new Date(inv.expiraEn).toLocaleString('es')}</Text>
+        <Text className="mt-1 text-[13px] text-text">Pendiente · Vence el {formatFechaHora(inv.expiraEn)}</Text>
         {bandeja === 'recibidas' && <View className="mt-3 flex-row gap-3">
           <Pressable accessibilityRole="button" accessibilityLabel={`Aceptar invitación a ${inv.espacio.nombre}`} disabled={state.pendiente || query.isFetching}
             onPress={() => confirmar(inv, true)} className="min-h-[48px] flex-1 items-center justify-center rounded-xl bg-primary px-3"><Text className="font-semibold text-white">Aceptar</Text></Pressable>

@@ -1,8 +1,9 @@
 /**
  * Utilidades de calendario para la pantalla RF-18.
- * Todas las fechas son claves `YYYY-MM-DD` en UTC (el backend interpreta la
- * ventana en días UTC), por lo que aquí NO se usa la hora local del dispositivo.
+ * Las claves son días civiles. UTC se usa solo para aritmética sin DST;
+ * los instantes del backend se agrupan en la zona del dispositivo.
  */
+import { claveDia } from './fechas';
 
 const MESES_LARGO = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -26,13 +27,17 @@ export function hoyClaveUTC(): string {
   return claveUTC(new Date());
 }
 
+export function hoyClaveLocal(): string {
+  return claveDia(new Date().toISOString())!;
+}
+
 /** Parsea una clave `YYYY-MM-DD` a Date UTC a medianoche (siempre válida: viene del backend/estado). */
 export function parseClaveUTC(clave: string): Date {
   const [y = 1970, m = 1, d = 1] = clave.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 }
 
-function moverDias(clave: string, dias: number): string {
+export function moverDias(clave: string, dias: number): string {
   const fecha = parseClaveUTC(clave);
   fecha.setUTCDate(fecha.getUTCDate() + dias);
   return claveUTC(fecha);

@@ -39,7 +39,11 @@ function load(path, deps = {}, globals = {}) {
   return exports;
 }
 
-const fecha = load('lib/fechaEntrada');
+// Zona UTC explícita del fixture histórico; fechas-movil prueba zonas reales y DST.
+const fechas = load('lib/fechas');
+const fecha = load('lib/fechaEntrada', { './fechas': {
+  claveDia: value => fechas.claveDia(value, 'UTC'), inicioDiaAIso: value => fechas.inicioDiaAIso(value, 'UTC'),
+} });
 const acciones = load('lib/accionesProyecto', { './fechaEntrada': fecha });
 const cache = load('lib/cacheTareas');
 const jerarquia = load('lib/jerarquiaTareas');
@@ -491,7 +495,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm']) {
+    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;
@@ -901,7 +905,7 @@ test('A9: claves de edición usan origen y las claves reales de calendario/Bande
   ]);
   const calendario = fuente('src/screens/CalendarioScreen.tsx');
   const lista = fuente('src/components/TareasContent.tsx');
-  assert.ok(calendario.includes("queryKey: ['calendario', espacioId, desde, hasta]"));
+  assert.ok(calendario.includes("queryKey: ['calendario', espacioId, desdeUTC, hastaUTC, zona]"));
   assert.ok(lista.includes("['proyecto-bandeja', bandejaProyectoId]"));
 });
 

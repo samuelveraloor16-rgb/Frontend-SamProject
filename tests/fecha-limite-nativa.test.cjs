@@ -14,7 +14,11 @@ function load(file, deps = {}) {
   } });
   return exports;
 }
-const fecha = load('src/lib/fechaEntrada.ts');
+// Fixture UTC para conservar las expectativas históricas del puente; fechas-movil cubre IANA/DST.
+const fechas = load('src/lib/fechas.ts');
+const fecha = load('src/lib/fechaEntrada.ts', { './fechas': {
+  claveDia: value => fechas.claveDia(value, 'UTC'), inicioDiaAIso: value => fechas.inicioDiaAIso(value, 'UTC'),
+} });
 
 function field(platform, initial = '') {
   let cursor = 0;
@@ -47,6 +51,7 @@ function field(platform, initial = '') {
       open: (options) => dialogs.push(options), dismiss: () => { dismissals++; return Promise.resolve(true); },
     } },
     '../lib/fechaEntrada': fecha,
+    '../lib/fechas': fechas,
     '../theme/colors': { colors: { primary: '#245B4A', text: '#34413A' } },
   });
   const host = { value: initial, disabled: false, dialogs, changes,

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -9,6 +9,7 @@ import {
   RefreshControl,
   Text,
   TextInput,
+  ToastAndroid,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -270,9 +271,10 @@ export function EspacioScreen() {
           navigation.navigate('Proyecto', { proyectoId });
         }}
       />
-      {modalInvitar && esAdmin && <InvitarModal
+      {modalInvitar && <InvitarModal
         key={`${auth.usuario?.id}:${espacioId}`}
         visible={modalInvitar}
+        permitido={esAdmin}
         espacioId={espacioId}
         espacioNombre={espacio?.nombre ?? ''}
         onCerrar={() => setModalInvitar(false)}
@@ -380,8 +382,10 @@ function InvitarModal({
   espacioId,
   espacioNombre,
   onCerrar,
+  permitido,
 }: {
   visible: boolean;
+  permitido: boolean;
   espacioId: string;
   espacioNombre: string;
   onCerrar: () => void;
@@ -393,14 +397,19 @@ function InvitarModal({
   const client = useQueryClient();
   const operation = useOperacionInvitacion(vigente);
   const state = useSyncExternalStore(operation.subscribe, operation.getSnapshot);
+  const permisoActual = useRef(permitido);
+  useLayoutEffect(() => { permisoActual.current = permitido; }, [permitido]);
   const cerrar = () => { operation.cancelar(); onCerrar(); };
   const refrescar = async () => { if (sello) await refrescarTrasInvitacion(client, sello, vigente); };
   const enviar = () => {
-    if (!emailValido) return;
+    if (!emailValido || !permisoActual.current) return;
     void operation.ejecutar(() => invitarMiembro(espacioId, { email: email.trim().toLowerCase(), rol }), async () => {
       if (!vigente()) return;
-      setEmail(''); setRol('MIEMBRO'); await refrescar();
-    }, 'Invitación enviada. La persona podrá verla en Invitaciones de su cuenta.', async () => {
+      setEmail(''); setRol('MIEMBRO'); setRolPicker(false);
+      if (Platform.OS === 'android') ToastAndroid.show('Invitación enviada correctamente', ToastAndroid.SHORT);
+      onCerrar();
+      await refrescar();
+    }, 'Invitación enviada correctamente', async () => {
       await refrescar();
       if (vigente()) await client.invalidateQueries({ queryKey: ['espacio', espacioId] });
     }, true);
@@ -453,6 +462,7 @@ function InvitarModal({
           </Pressable>
 
           {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
+          {!permitido && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] text-text">No puedes enviar mientras se comprueba tu rol o si ya no eres administrador. Puedes conservar los datos o cerrar.</Text>}
 
           <View className="mt-4 flex-row gap-3">
             <Pressable
@@ -465,9 +475,9 @@ function InvitarModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar invitación"
-              disabled={!emailValido || state.pendiente}
+              disabled={!emailValido || state.pendiente || !permitido}
               onPress={enviar}
-              className={`flex-1 items-center rounded-xl py-3 ${!emailValido || state.pendiente ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
+              className={`flex-1 items-center rounded-xl py-3 ${!emailValido || state.pendiente || !permitido ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
             >
               {state.pendiente ? (
                 <ActivityIndicator color="#F7F8F5" />

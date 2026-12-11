@@ -1,4 +1,5 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
+import { formatFechaHora } from '../lib/fechas';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -43,7 +44,7 @@ function NotificacionesSesion({ vigente, volver, abrir }: { vigente: () => boole
       {state.error ? <View accessibilityLiveRegion="polite"><Texto texto={state.error} /><Accion titulo="Reintentar cargar notificaciones" ejecutar={() => void controller.cargar()} /></View> : null}
       {!cargando && !state.error && !state.avisos.length ? <Texto texto="Aún no tienes notificaciones" /> : null}
       {state.avisos.map(aviso => {
-        const fecha = new Date(aviso.creadoEn).toLocaleString('es');
+        const fecha = formatFechaHora(aviso.creadoEn);
         const marcando = state.marcando.includes(aviso.id);
         return <View key={aviso.id} style={{ borderBottomWidth: 1, borderBottomColor: colors.secondary, paddingVertical: 16 }}>
           <Text style={{ fontSize: 16, lineHeight: 24, fontWeight: '600', color: colors.text }}>{aviso.titulo}</Text>

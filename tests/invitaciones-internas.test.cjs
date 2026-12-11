@@ -128,8 +128,8 @@ for (const status of [400, 403, 404, 409, 0, 503]) test(`operación${status} mue
 
 // Árbol de elementos/hook lifecycle simulado para probar pantallas sin React Native instalado en Node.
 function uiFixture(rootFile, options = {}) {
-  const owners = new Map(), effects = [], alerts = [], requests = [], invalidated = [], navigated = [], focus = [];
-  let owner, user = 'A', generation = 1, focused = true, queryError = null;
+  const owners = new Map(), effects = [], alerts = [], requests = [], invalidated = [], navigated = [], focus = [], toasts = [];
+  let owner, user = 'A', generation = 1, focused = true, queryError = null, roleFetching = false;
   const queryRecords = new Map(), wait = defer();
   const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
   const react = {
@@ -150,12 +150,13 @@ function uiFixture(rootFile, options = {}) {
     'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     'react-native': { ...Object.fromEntries(['View', 'Text', 'Pressable', 'ScrollView', 'ActivityIndicator', 'RefreshControl', 'Modal', 'TextInput', 'FlatList', 'KeyboardAvoidingView'].map(x => [x, x])),
       Platform: { OS: 'android' },
+      ToastAndroid: { SHORT: 0, show: (...args) => toasts.push(args) },
       AppState: { addEventListener: (_e, fn) => { focus.push(fn); return { remove() {} }; } },
       Alert: { alert: (...args) => alerts.push(args) } },
     '@react-navigation/native': { useNavigation: () => nav, useRoute: () => ({ params: { espacioId: 'esp-A' } }), useFocusEffect: fn => react.useEffect(fn, [fn]) },
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: config => {
-      if (config.queryKey[0] === 'espacio') return { data: { id: 'esp-A', nombre: 'Equipo', miRol: options.member ? 'MIEMBRO' : 'ADMINISTRADOR', totalMiembros: 1 }, isSuccess: true, isFetchedAfterMount: true, isFetching: false };
+      if (config.queryKey[0] === 'espacio') return { data: { id: 'esp-A', nombre: 'Equipo', miRol: options.member ? 'MIEMBRO' : 'ADMINISTRADOR', totalMiembros: 1 }, isSuccess: true, isFetchedAfterMount: true, isFetching: roleFetching };
       if (config.queryKey[0] === 'proyectos') return { data: { datos: [] } };
       const key = JSON.stringify(config.queryKey); let record = queryRecords.get(key);
       if (!record) { record = { config, count: 0 }; queryRecords.set(key, record); }
@@ -192,7 +193,8 @@ function uiFixture(rootFile, options = {}) {
     for (const [key, o] of owners) if (!seen.has(key)) { o.effects.forEach(x => x?.cleanup?.()); owners.delete(key); }
     effects.splice(0).forEach(fn => fn()); return tree;
   }
-  return { render, alerts, requests, invalidated, navigated, queryRecords, wait,
+  return { render, alerts, requests, invalidated, navigated, queryRecords, wait, toasts,
+    roleFetching: () => { roleFetching = true; },
     blur: () => { focused = false; }, switchUser: () => { user = 'B'; generation++; },
     logout: () => { user = null; generation++; },
     error: code => new (coreLoad('src/api/client.ts').ApiRequestError)(code, 'Error', ['PRIVATE']),
@@ -261,7 +263,7 @@ test('rutas reales y UI de emisión registrados-only sin demo, recepción no añ
   const nav = fs.readFileSync('src/navigation/AppNavigator.tsx', 'utf8'), home = fs.readFileSync('src/screens/HomeScreen.tsx', 'utf8');
   const space = fs.readFileSync('src/screens/EspacioScreen.tsx', 'utf8');
   assert.match(nav, /name="Invitaciones" component=\{InvitacionesScreen\}/); assert.match(home, /<InvitacionesAcceso revision=/);
-  assert.match(space, /modalInvitar && esAdmin/); assert.match(space, /cuenta ya registrada/); assert.doesNotMatch(space, /samproject:\/\/invitar/);
+  assert.match(space, /modalInvitar && <InvitarModal/); assert.match(space, /permitido=\{esAdmin\}/); assert.match(space, /cuenta ya registrada/); assert.doesNotMatch(space, /samproject:\/\/invitar/);
   assert.match(space, /useOperacionInvitacion/); assert.match(space, /key=\{`\$\{auth.usuario\?\.id\}:\$\{espacioId\}`\}/);
 });
 test('MIEMBRO no ve acción de invitar ni formulario; administrador sí', () => {
@@ -278,12 +280,21 @@ test('formulario de envío normaliza correo, bloquea doble tap y actualiza sólo
   button(header, 'Invitar miembros por correo').props.onPress(); let tree = f.render();
   assert.match(text(tree), /cuenta ya registrada/); assert.match(text(tree), /No enviamos correos externos/);
   nodes(tree).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.onChangeText('  FIXTURE@EXAMPLE.INVALID  ');
+  nodes(tree).find(x => x.type === 'PickerModal').props.onSeleccionar('ADMINISTRADOR');
   tree = f.render(); const send = button(tree, 'Enviar invitación'); send.props.onPress(); send.props.onPress();
   assert.equal(f.requests.length, 1);
-  assert.deepEqual(plain(f.requests[0]), ['enviar', 'esp-A', { email: 'fixture@example.invalid', rol: 'MIEMBRO' }]);
+  assert.deepEqual(plain(f.requests[0]), ['enviar', 'esp-A', { email: 'fixture@example.invalid', rol: 'ADMINISTRADOR' }]);
+  assert.equal(button(f.render(), 'Enviar invitación').props.disabled, true);
   f.wait.resolve({ id: 'inv-A', expiraEn: row().expiraEn }); await tick();
   assert.equal(f.invalidated.some(x => x[0] === 'invitaciones'), true);
-  assert.match(text(f.render()), /podrá verla en Invitaciones/); f.cleanup();
+  tree = f.render();
+  assert.equal(nodes(tree).some(x => x.props?.accessibilityLabel === 'Correo del invitado'), false);
+  assert.deepEqual(f.toasts, [['Invitación enviada correctamente', 0]]);
+  button(nodes(tree).find(x => x.type === 'FlatList').props.ListHeaderComponent, 'Invitar miembros por correo').props.onPress();
+  tree = f.render();
+  assert.equal(nodes(tree).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.value, '');
+  assert.ok(nodes(tree).some(x => x.props?.accessibilityLabel === 'Rol de la invitación: Miembro'));
+  f.cleanup();
 });
 test('queries por identidad/generación; cambio cuenta o logout no usa consultas de la cuenta anterior', async () => {
   const f = uiFixture('src/components/InvitacionesAcceso.tsx'); f.render();
@@ -302,12 +313,38 @@ for (const status of [403, 404, 409, 0]) test(`resolución pantalla${status}: me
   assert.equal(f.invalidated.some(x => x[0] === 'invitaciones'), true);
   assert.doesNotMatch(text(tree), /PRIVATE|Invitación aceptada/); f.cleanup();
 });
-for (const event of ['cerrar', 'cuenta']) test(`emisión tardía tras ${event} no limpia otro borrador ni invalida otra cuenta`, async () => {
+for (const event of ['cerrar', 'cuenta', 'logout']) test(`emisión tardía tras ${event} no limpia otro borrador ni invalida otra cuenta`, async () => {
   const f = uiFixture('src/screens/EspacioScreen.tsx');
   button(nodes(f.render()).find(x => x.type === 'FlatList').props.ListHeaderComponent, 'Invitar miembros por correo').props.onPress();
   nodes(f.render()).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.onChangeText('fixture@example.invalid');
   button(f.render(), 'Enviar invitación').props.onPress();
-  if (event === 'cerrar') button(f.render(), 'Cerrar').props.onPress(); else f.switchUser();
+  if (event === 'cerrar') button(f.render(), 'Cerrar').props.onPress(); else if (event === 'logout') f.logout(); else f.switchUser();
   f.wait.resolve({ id: 'inv-A', expiraEn: row().expiraEn }); await tick();
-  assert.equal(f.invalidated.length, 0); assert.equal(f.requests.length, 1); f.cleanup();
+  assert.equal(f.invalidated.length, 0); assert.equal(f.requests.length, 1); assert.equal(f.toasts.length, 0); f.cleanup();
+});
+
+for (const status of [400, 403, 409, 0]) test(`emisión ${status}: conserva modal/correo/rol y no anuncia éxito`, async () => {
+  const f = uiFixture('src/screens/EspacioScreen.tsx');
+  button(nodes(f.render()).find(x => x.type === 'FlatList').props.ListHeaderComponent, 'Invitar miembros por correo').props.onPress();
+  let tree = f.render();
+  nodes(tree).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.onChangeText('fixture@example.invalid');
+  nodes(tree).find(x => x.type === 'PickerModal').props.onSeleccionar('ADMINISTRADOR');
+  button(f.render(), 'Enviar invitación').props.onPress();
+  f.wait.reject(f.error(status)); await tick(); tree = f.render();
+  assert.equal(nodes(tree).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.value, 'fixture@example.invalid');
+  assert.ok(nodes(tree).some(x => x.props?.accessibilityLabel === 'Rol de la invitación: Administrador'));
+  assert.equal(f.toasts.length, 0); assert.equal(f.requests.length, 1);
+  assert.match(text(tree), status === 400 ? /Comprueba el correo/ : status === 403 ? /No tienes permiso/ : status === 409 ? /Actualiza antes/ : /No se pudo confirmar/);
+  f.cleanup();
+});
+
+test('revalidar rol no desmonta ni borra formulario; handler anterior queda bloqueado', () => {
+  const f = uiFixture('src/screens/EspacioScreen.tsx');
+  button(nodes(f.render()).find(x => x.type === 'FlatList').props.ListHeaderComponent, 'Invitar miembros por correo').props.onPress();
+  nodes(f.render()).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.onChangeText('fixture@example.invalid');
+  const old = button(f.render(), 'Enviar invitación').props.onPress;
+  f.roleFetching(); const tree = f.render();
+  assert.equal(nodes(tree).find(x => x.props?.accessibilityLabel === 'Correo del invitado').props.value, 'fixture@example.invalid');
+  assert.equal(button(tree, 'Enviar invitación').props.disabled, true);
+  old(); assert.equal(f.requests.length, 0); f.cleanup();
 });
