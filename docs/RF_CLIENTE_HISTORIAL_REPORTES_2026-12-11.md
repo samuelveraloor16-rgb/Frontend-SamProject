@@ -26,7 +26,7 @@ implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
 | 07 | Completo técnico, aprobación abierta | Directorio/roles/quitar/salir existentes; QA física aplazada. |
 | 08 | Parcial global | Flag por espacio y gates; ocultación en todos los clientes no acreditada. IA pausada. |
 | 09 | Completo técnico | Crear/editar/archivar/desarchivar/eliminar con confirmación. |
-| 10 | Parcial | Nombre/descripción/fechas editables; ficha/selección de miembros de proyecto no completa. No confundir con directorio del espacio. |
+| 10 | Completo técnico cliente, aprobación física pendiente | Ficha con nombre/descripción/fechas/miembros; creación/edición con selección paginada del espacio y reemplazo contractual de miembros del proyecto. Evidencia y límites: [RF10_MIEMBROS_PROYECTO_2026-12-11.md](RF10_MIEMBROS_PROYECTO_2026-12-11.md). No modifica roles del espacio ni responsables RF12. |
 | 11 | Completo técnico cliente | Progreso presentado desde servidor; no certifica igualdad tres superficies. |
 | 12 | Completo técnico formularios | Tareas/subtareas, responsable del espacio, etiquetas, prioridad/fecha. Presentación de cada atributo en todas las vistas no revalidada aquí. |
 | 13 | Completo técnico | Captura de un campo a Bandeja y mover familia; pruebas de dos toques previas, sin nueva QA física. |
