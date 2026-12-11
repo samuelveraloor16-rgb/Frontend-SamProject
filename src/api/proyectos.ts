@@ -32,6 +32,21 @@ export function obtenerProyecto(proyectoId: string): Promise<Proyecto> {
   return request<Proyecto>(`/proyectos/${encodeURIComponent(proyectoId)}`);
 }
 
+export type ActualizarProyectoInput = {
+  nombre?: string;
+  descripcion?: string | null;
+  fechaInicio?: string | null;
+  fechaFin?: string | null;
+};
+
+export function actualizarProyecto(id: string, input: ActualizarProyectoInput): Promise<Proyecto> {
+  return request(`/proyectos/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+}
+
+export function archivarProyecto(id: string, archivado: boolean): Promise<Proyecto> {
+  return request(`/proyectos/${encodeURIComponent(id)}/archivar`, { method: 'POST', body: { archivado } });
+}
+
 /** RF-11: total, hechas, pendientes, enCurso, vencidas y progreso (1 decimal). */
 export function obtenerProgreso(proyectoId: string): Promise<ProgresoProyecto> {
   return request<ProgresoProyecto>(`/proyectos/${proyectoId}/progreso`);

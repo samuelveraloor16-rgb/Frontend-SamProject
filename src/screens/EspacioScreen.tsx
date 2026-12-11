@@ -17,6 +17,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { obtenerEspacio } from '../api/espacios';
 import { crearProyecto, listarProyectos } from '../api/proyectos';
+import { ProyectosArchivados } from '../components/ProyectosArchivados';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
@@ -169,6 +170,7 @@ export function EspacioScreen() {
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.primary} />
             </Pressable>
+            <ProyectosArchivados key={espacioId} espacioId={espacioId} onAbrir={id => navigation.navigate('Proyecto', { proyectoId: id })} />
             <View className="mb-2 flex-row items-end justify-between">
               <Text className="text-[13px] font-semibold text-text opacity-70">Proyectos</Text>
               {!proyectosQuery.isLoading ? (

@@ -495,7 +495,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso']) {
+    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;

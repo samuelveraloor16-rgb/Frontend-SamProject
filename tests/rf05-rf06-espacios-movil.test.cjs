@@ -309,6 +309,7 @@ function screenHarness() {
     '../api/proyectos': {}, '../api/client': { mensajeDeError: e => e.message },
     '../theme/colors': { colors: {} },
     '../components/ScreenHeader': { ScreenHeader: 'ScreenHeader' }, '../components/EmptyState': { EmptyState: 'EmptyState' },
+    '../components/ProyectosArchivados': { ProyectosArchivados: 'ProyectosArchivados' },
     '../components/ProgresoBar': {}, '../components/PickerModal': {},
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
     '../lib/espacios': logic, '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => true }) },

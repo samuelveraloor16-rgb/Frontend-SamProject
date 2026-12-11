@@ -37,6 +37,7 @@ import {
 } from '../lib/accionesProyecto';
 import { eliminarClaves, invalidarClaves } from '../lib/cacheTareas';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
+import { GestionProyecto } from '../components/GestionProyecto';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Proyecto'>;
@@ -275,6 +276,7 @@ export function ProyectoScreen() {
         }
         ListHeaderComponent={
           <>
+            {proyecto && proyectoQuery.isSuccess && !proyectoQuery.isError && !sinAcceso ? <GestionProyecto key={proyecto.id} proyecto={proyecto} /> : null}
             {/* Alta contextual: visible al inicio del cuerpo, sin buscar un FAB. */}
             {!archivado ? (
               <View className="mb-5">
