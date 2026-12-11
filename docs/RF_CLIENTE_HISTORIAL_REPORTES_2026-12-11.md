@@ -1,5 +1,21 @@
 # RF originales: cotejo cliente e historial/reportes
 
+## Cambio de alcance autorizado — 11/12/2026
+
+RF29–RF34 quedan **RETIRADOS DEL ALCANCE ACTIVO, NO APROBADOS**, sin renumerar
+ni considerarlos satisfechos por la consola global. Las filas29–34 inferiores
+son registro histórico del alcance original. La versión workspace recuperable
+es el ancestro público AdminWeb `d7e439e63b4f181faa1a79d448eff71dbba1e82f`.
+AdminWeb conserva solo operación global real con identidad operadora y
+capacidades independientes, no un rol que herede ADMIN del móvil.
+
+RF01–RF28 conservan sus estados y limitaciones: este bloque no implementa ni
+aprueba requisitos móviles ni modifica su código. No se modifica DERCAS raíz
+desde este rol. Informe vigente en AdminWeb
+`docs/RETIRADA_WORKSPACE_GLOBAL_ONLY_20261211.md`.
+
+## Cotejo histórico (RF01–RF28 conservados; RF29–RF34 retirados después)
+
 11 diciembre 2026. Cotejo acotado, **no auditoría exhaustiva ni aprobación**.
 Toda QA física Android/iOS aplazada hasta completar RF originales. RF07 y
 aceptaciones anteriores permanecen abiertos; no impiden este avance autorizado.
