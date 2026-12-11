@@ -9,6 +9,7 @@ import {
 import { colors } from '../theme/colors';
 import { ComentarioPublicacion } from './ComentarioPublicacion';
 import { useAuth } from '../auth/AuthContext';
+import { vistaEditorMenciones } from '../lib/editorMencionesVisible';
 import { miembrosMencionablesKey } from '../lib/miembrosMencionables';
 
 /** Historial, borrador y publicación RF-19 aislados por sesión. */
@@ -77,7 +78,8 @@ function ComentariosSesion({ tareaId, soloLectura, sesion, vigente }: {
               <Text className="mt-1 text-[14px] leading-5 text-text">
                 {new Date(comentario.creadoEn).toLocaleString('es')}
               </Text>
-              <Text className="mt-2 text-[16px] leading-6 text-text">{comentario.texto}</Text>
+              <Text className="mt-2 text-[16px] leading-6 text-text">{vistaEditorMenciones(comentario.texto,
+                new Map((comentario.menciones ?? []).map(persona => [persona.id, persona.nombre]))).visible}</Text>
             </View>
           ))}
           {query.isError ? (

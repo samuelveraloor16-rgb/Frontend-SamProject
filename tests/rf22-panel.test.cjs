@@ -149,13 +149,13 @@ function uiModule(extra={}) {
 }
 test('UI hosts simulados: cifras backend sin recálculo, barras solo geometría y progreso accesible', () => {
   const {MetricasPanel}=uiModule(); const tree=render(MetricasPanel({metricas:metricas()})), t=text(tree), all=nodes(tree);
-  for(const expected of ['73.4%','12 completadas','Total contable: 81','Pendientes (sin iniciar): 21','En curso: 8','Completadas: 12','Trabajo pendiente: 67','Vencidas: 4','Corte del servidor:','Ritmo semanal no disponible','no un estado adicional']) assert.ok(t.includes(expected),expected);
+  for(const expected of ['73.4%','12 completadas','Total: 81','Pendientes (sin iniciar): 21','En curso: 8','Completadas: 12','Trabajo pendiente: 67','Vencidas: 4','Actualizado:','Ritmo semanal no disponible','no un estado adicional']) assert.ok(t.includes(expected),expected);
   const progress=all.find(n=>n.props.accessibilityRole==='progressbar'); assert.equal(progress.props.accessibilityValue.now,73.4);
   assert.ok(all.some(n=>n.props.accessibilityLabel==='Pendientes (sin iniciar): 21'));
   assert.ok(all.some(n=>Array.isArray(n.props.style)&&n.props.style.some(s=>s.width===`${21/81*100}%`)));
   assert.ok(!t.includes('aún no tiene tareas'));
   const zero=render(MetricasPanel({metricas:{...metricas(),total:0,hechas:0,pendientes:0,enCurso:0,trabajoPendiente:0,vencidas:0,progreso:0}}));
-  assert.ok(text(zero).includes('aún no tiene tareas contables')); assert.ok(!JSON.stringify(zero).includes('NaN'));
+  assert.ok(text(zero).includes('aún no tiene tareas')); assert.ok(!JSON.stringify(zero).includes('NaN'));
 });
 test('navegación registrada/conectada y ciclo foco/AppState/sesión declarado; no cache RF11 ni mutaciones', () => {
   const nav=fs.readFileSync('src/navigation/AppNavigator.tsx','utf8'), types=fs.readFileSync('src/navigation/types.ts','utf8'), project=fs.readFileSync('src/screens/ProyectoScreen.tsx','utf8'), ui=fs.readFileSync('src/screens/PanelProyectoScreen.tsx','utf8');
@@ -185,7 +185,7 @@ test('UI harness de hooks: carga/foco/actualizar/error/archivo/404, suspensión 
   const screen=()=>render(PanelProyectoScreen());
   const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
   assert.ok(!text(screen()).includes('Total contable'));
-  const cleanup=focus(); assert.equal(captured,'captured'); assert.ok(text(screen()).includes('Consultando un nuevo corte'));
+  const cleanup=focus(); assert.equal(captured,'captured'); assert.ok(text(screen()).includes('Actualizando el panel'));
   await flush(); let tree=screen(); assert.ok(text(tree).includes('Proyecto real'));
   assert.ok(text(tree).includes('Proyecto archivado · solo lectura')); assert.ok(text(tree).includes('73.4%'));
   const d=deferred(); get=()=>d.promise;

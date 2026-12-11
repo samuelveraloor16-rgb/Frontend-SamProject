@@ -83,7 +83,7 @@ test('UI: red/503/408 inciertos, solo retry manual conserva tarea/texto/clave, s
     d.reject(new ApiRequestError(status)); await settle();
     const uncertain = h.render(); assert.equal(uncertain.draft.key, ui.draft.key);
     assert.equal(uncertain.draft.props.publicacion.bloqueado, true);
-    assert.match(uncertain.text, /solo en memoria/); assert.match(uncertain.text, /duplicar/);
+    assert.match(uncertain.text, /perderás esta opción de reintento/); assert.match(uncertain.text, /duplicar/);
     assert.match(uncertain.text, /24 horas/); assert.doesNotMatch(uncertain.text, /Descartar/);
     uncertain.draft.props.publicacion.publicar('mutar intención');
     assert.equal(h.calls.length, 1); assert.equal(h.invalidaciones.length, 0);

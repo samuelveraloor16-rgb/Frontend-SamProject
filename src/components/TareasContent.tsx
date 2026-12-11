@@ -185,7 +185,7 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
     modo === 'bandeja'
       ? nombreEspacio ?? 'Tareas rápidas sin proyecto'
       : proyecto
-        ? `Progreso del backend: ${Math.round(proyecto.progreso)}% · ${proyecto.miembros.length} ${proyecto.miembros.length === 1 ? 'miembro' : 'miembros'}`
+        ? `Progreso: ${Math.round(proyecto.progreso)}% · ${proyecto.miembros.length} ${proyecto.miembros.length === 1 ? 'miembro' : 'miembros'}`
         : undefined;
 
   const sinAcceso = espacioRevocado === espacioId || [detalleQuery, tareasQuery, ...(modo === 'bandeja' ? [espaciosQuery] : [])].some(
@@ -372,7 +372,7 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
             ) : null}
             {total !== undefined ? (
               <Text className="mb-2 text-[12px] text-text opacity-60">
-                {total} registros de tareas y subtareas (backend)
+                {total} tareas y subtareas
                 {hayFiltros ? ' con los filtros actuales' : ''}
               </Text>
             ) : null}

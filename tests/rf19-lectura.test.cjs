@@ -29,6 +29,9 @@ const comment = (id, texto = ' Hola @[usr_2]\n@@[literal] <b>texto</b> ') => ({
   id, texto, autor: { id: 'usr_1', nombre: 'Nombre largo del servidor' },
   creadoEn: '2026-11-19T12:00:00.000Z',
 });
+const renderedComment = ' Hola @Persona\n@@[literal] <b>texto</b> ';
+const mentions = load('src/lib/menciones.ts', {});
+const editor = load('src/lib/editorMencionesVisible.ts', { './menciones': mentions });
 const page = (n, ids, totalPaginas = 2) => ({ datos: ids.map(id => comment(id)),
   meta: { pagina: n, tamanoPagina: 20, total: 21, totalPaginas } });
 
@@ -81,6 +84,7 @@ function render(state = {}, props = {}) {
     '@tanstack/react-query': { useInfiniteQuery: () => query,
       useQueryClient: () => ({ removeQueries: x => removed.push(x) }) },
     '../lib/comentariosLectura': lib, '../theme/colors': { colors: { primary: '#245B4A' } },
+    '../lib/editorMencionesVisible': editor,
     './ComentarioPublicacion': { ComentarioPublicacion: 'ComentarioPublicacion' },
     '../auth/AuthContext': { useAuth: () => ({ capturarSesion: () => ({ usuarioId: 'u', tokenVersion: 1, generation: 2 }), esSesionActual: () => true }) },
     '../lib/miembrosMencionables': { miembrosMencionablesKey: (id, sesion) => ['miembros-mencionables', id, sesion] },
@@ -97,9 +101,9 @@ function render(state = {}, props = {}) {
   return { nodes, text: nodes.filter(n => typeof n === 'string').join('\n'), effects, removed, actions };
 }
 
-test('UI: autor, fecha/hora y texto íntegro sin resolver marcadores ni truncar', () => {
+test('UI: autor, fecha/hora y texto legible sin IDs canónicos ni truncar', () => {
   const ui = render();
-  assert.ok(ui.text.includes(comment('a').texto));
+  assert.ok(ui.text.includes(renderedComment));
   assert.ok(ui.text.includes('Nombre largo del servidor'));
   assert.ok(ui.text.includes(new Date(comment('a').creadoEn).toLocaleString('es')));
   assert.equal(ui.nodes.some(n => n?.props?.numberOfLines), false);
@@ -109,7 +113,7 @@ test('UI: carga y revalidación no exponen páginas cacheadas', () => {
   for (const state of [{ isPending: true }, { isFetching: true }]) {
     const ui = render(state);
     assert.ok(ui.text.includes('Cargando comentarios…'));
-    assert.ok(!ui.text.includes(comment('a').texto));
+    assert.ok(!ui.text.includes(renderedComment));
   }
 });
 test('UI: vacío independiente sin invitar a publicar', () => {
@@ -131,7 +135,7 @@ test('UI: pérdida acceso en cualquier página oculta y retira caché exacta', (
   for (const status of [401, 403, 404]) {
     const ui = render({ isError: true, error: new ApiRequestError(status), isFetchNextPageError: true });
     assert.ok(ui.text.includes('Esta tarea ya no está disponible o no tienes acceso'));
-    assert.ok(!ui.text.includes(comment('a').texto));
+    assert.ok(!ui.text.includes(renderedComment));
     assert.equal(ui.nodes.some(n => n?.type === 'Pressable'), false);
     ui.effects.forEach(fn => fn());
     assert.equal(JSON.stringify(ui.removed), JSON.stringify([{ queryKey: ['comentarios', 't', 'u:1:2'], exact: true }, { queryKey: ['miembros-mencionables', 't', 'u:1:2'] }]));
@@ -145,7 +149,7 @@ test('UI: cargar más conserva historial y bloquea duplicados durante carga', ()
   ui.nodes.find(n => n?.type === 'Pressable').props.onPress();
   assert.deepEqual(ui.actions, ['next']);
   const loading = render({ hasNextPage: true, isFetching: true, isFetchingNextPage: true });
-  assert.ok(loading.text.includes(comment('a').texto));
+  assert.ok(loading.text.includes(renderedComment));
   const button = loading.nodes.find(n => n?.type === 'Pressable');
   assert.equal(button.props.disabled, true);
   button.props.onPress();
@@ -154,7 +158,7 @@ test('UI: cargar más conserva historial y bloquea duplicados durante carga', ()
 test('UI: proyecto archivado mantiene lectura y copy aprobado sin acciones de escritura', () => {
   const ui = render({}, { soloLectura: true });
   assert.ok(ui.text.includes('Proyecto archivado: comentarios de solo lectura'));
-  assert.ok(ui.text.includes(comment('a').texto));
+  assert.ok(ui.text.includes(renderedComment));
   assert.equal(ui.nodes.some(n => n?.type === 'Pressable'), false);
   assert.equal(ui.nodes.some(n => n?.type === 'ComentarioBorrador'), false);
 });

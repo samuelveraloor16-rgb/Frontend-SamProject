@@ -148,6 +148,6 @@ test('UI Perfil conserva RF20, matriz accesible y correo explícitamente no oper
   const perfil = fs.readFileSync('src/screens/PerfilScreen.tsx', 'utf8'), ui = fs.readFileSync('src/components/PreferenciasNotificaciones.tsx', 'utf8');
   assert.ok(perfil.includes('<PushControls />') && perfil.includes('<PreferenciasNotificaciones />'));
   assert.ok(ui.includes('accessibilityRole="switch"') && ui.includes('accessibilityState={{ checked: fila[canal], disabled }}'));
-  assert.ok(ui.includes('Tus preferencias se guardan, pero el envío de correos todavía no está operativo'));
+  assert.ok(ui.includes('Los avisos de tareas por correo todavía no están disponibles.'));
   assert.ok(ui.includes('sello.generation') && ui.includes('return controller.dispose'));
 });

@@ -46,7 +46,7 @@ export function ReportesProyecto({ id, sello, jwt, sinAcceso }: { id: string; se
   };
   return <View ref={box} collapsable={false} style={styles.section}>
     <Text accessibilityRole="header" style={styles.heading}>Reporte del proyecto</Text>
-    <Text style={styles.note}>Se solicita un nuevo corte al servidor. Puede diferir del panel. Guardar depende de los destinos que ofrezca tu dispositivo.</Text>
+    <Text style={styles.note}>El reporte se actualiza al descargarlo y puede diferir del panel. Elige dónde compartirlo desde tu dispositivo.</Text>
     <PrimaryButton titulo="Compartir PDF" deshabilitado={busy} cargando={busy} onPress={() => iniciar('pdf')} />
     <PrimaryButton titulo="Compartir CSV" deshabilitado={busy} cargando={busy} onPress={() => iniciar('csv')} />
     {state.fase === 'descargando' && <PrimaryButton titulo="Cancelar descarga" onPress={c.cancelar} />}

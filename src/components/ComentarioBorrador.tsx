@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { MiembroMencionable } from '../api/types';
 import { analizarTexto, insertarMencion, previsualizarMenciones, validarTextoComentario } from '../lib/menciones';
+import { editarMencionesVisibles, posicionCanonica, posicionVisible, vistaEditorMenciones } from '../lib/editorMencionesVisible';
 import { miembrosMencionablesOptions } from '../lib/miembrosMencionables';
 import { accesoComentariosDenegado } from '../lib/comentariosLectura';
 import { colors } from '../theme/colors';
@@ -21,12 +22,15 @@ export function ComentarioBorrador({ tareaId, perderAcceso, sesion, publicacion 
   const [nombres, setNombres] = useState<ReadonlyMap<string, string>>(new Map());
   const editor = useRef<ComponentRef<typeof TextInput>>(null);
   const analisis = analizarTexto(texto);
+  const vista = vistaEditorMenciones(texto, nombres);
   const cerrar = () => { setAbierto(false); editor.current?.focus(); };
   const elegir = (persona: MiembroMencionable) => {
     if (publicacion && !publicacion.puedeEditar()) return;
-    const resultado = insertarMencion(texto, { inicio: seleccion.start, fin: seleccion.end }, persona.id);
+    const resultado = insertarMencion(texto, { inicio: posicionCanonica(vista, seleccion.start), fin: posicionCanonica(vista, seleccion.end, true) }, persona.id);
+    const siguientesNombres = new Map(nombres).set(persona.id, persona.nombre);
+    const cursor = posicionVisible(vistaEditorMenciones(resultado.texto, siguientesNombres), resultado.cursor);
     setTexto(resultado.texto);
-    setSeleccion({ start: resultado.cursor, end: resultado.cursor });
+    setSeleccion({ start: cursor, end: cursor });
     setNombres(previos => new Map(previos).set(persona.id, persona.nombre));
     cerrar();
   };
@@ -35,9 +39,9 @@ export function ComentarioBorrador({ tareaId, perderAcceso, sesion, publicacion 
       <Text className="text-[16px] font-semibold text-text">Escribe un comentario</Text>
       <Text className="text-[14px] leading-5 text-text">{publicacion ? 'Borrador local: usa Publicar para enviarlo. Guardar cambios no publica comentarios.' : 'Borrador local: no se publica ni se guarda al salir.'}</Text>
       <TextInput ref={editor} accessibilityLabel="Borrador de comentario" multiline
-        textAlignVertical="top" style={{ ...campo, minHeight: 112 }} value={texto}
+        textAlignVertical="top" style={{ ...campo, minHeight: 112 }} value={vista.visible}
         editable={!publicacion?.bloqueado}
-        onChangeText={valor => { if (!publicacion || publicacion.puedeEditar()) setTexto(valor); }} selection={seleccion}
+        onChangeText={valor => { if (!publicacion || publicacion.puedeEditar()) setTexto(editarMencionesVisibles(texto, nombres, valor)); }} selection={seleccion}
         onSelectionChange={event => setSeleccion(event.nativeEvent.selection)} />
       <Text className="text-[14px] text-text">{analisis.puntosCodigo}/4000 caracteres · {analisis.ids.length}/20 personas distintas</Text>
       {texto.length > 0 && analisis.error ? (
@@ -55,7 +59,7 @@ export function ComentarioBorrador({ tareaId, perderAcceso, sesion, publicacion 
               const antes = previsualizarMenciones(texto.slice(fin, mencion.inicio), new Map());
               fin = mencion.fin;
               const nombre = nombres.get(mencion.id);
-              return [antes, nombre ? <Text key={mencion.inicio} accessibilityLabel={`mención a ${nombre}`} style={{ backgroundColor: colors.secondary }}>{`@${nombre}`}</Text> : texto.slice(mencion.inicio, mencion.fin)];
+              return [antes, nombre ? <Text key={mencion.inicio} accessibilityLabel={`mención a ${nombre}`} style={{ backgroundColor: colors.secondary }}>{`@${nombre}`}</Text> : '@Persona'];
             });
             return [...partes, previsualizarMenciones(texto.slice(fin), new Map())];
           })()}
@@ -87,7 +91,7 @@ function SelectorMenciones({ tareaId, elegir, cerrar, perderAcceso, sesion }: {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
           <Text accessibilityRole="header" className="text-[18px] font-semibold text-primary">Mencionar a una persona</Text>
-          <Text className="text-[14px] leading-5 text-text">Los nombres pueden repetirse. Cada fila conserva su identificador; el nombre no confirma quién es la persona.</Text>
+          <Text className="text-[14px] leading-5 text-text">Si hay nombres iguales, confirma con la persona antes de mencionarla.</Text>
           <TextInput autoFocus accessibilityLabel="Buscar miembros por nombre" placeholder="Buscar por nombre" style={campo} value={busqueda} onChangeText={setBusqueda} />
           {!valida ? <Text accessibilityLiveRegion="polite" className="text-[#8C2F28]">La búsqueda no puede superar 80 caracteres.</Text> : cargando ? <View accessibilityLiveRegion="polite">
             <ActivityIndicator color={colors.primary} /><Text className="text-text">Cargando miembros…</Text>
@@ -95,9 +99,8 @@ function SelectorMenciones({ tareaId, elegir, cerrar, perderAcceso, sesion }: {
             <Text className="text-[#8C2F28]">No se pudieron cargar los miembros</Text>
             <Pressable accessibilityRole="button" className="min-h-[44px] justify-center" onPress={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}><Text className="text-primary">Reintentar</Text></Pressable>
           </View> : personas.length === 0 ? <Text accessibilityLiveRegion="polite" className="text-text">{busqueda.trim() ? 'No encontramos miembros' : 'No hay miembros disponibles para mencionar'}</Text> : null}
-          {personas.map(persona => <Pressable key={persona.id} accessibilityRole="button" accessibilityLabel={`Mencionar a ${persona.nombre}, identificador ${persona.id}`} onPress={() => elegir(persona)} className="min-h-[44px] border-b border-secondary py-3">
+          {personas.map((persona, indice) => <Pressable key={persona.id} accessibilityRole="button" accessibilityLabel={`Mencionar a ${persona.nombre}, opción ${indice + 1}`} onPress={() => elegir(persona)} className="min-h-[44px] border-b border-secondary py-3">
             <Text className="text-[16px] text-text">{persona.nombre}</Text>
-            <Text selectable className="text-[14px] text-text">{persona.id}</Text>
           </Pressable>)}
           {!ocultar && query.hasNextPage ? <Pressable accessibilityRole="button" disabled={query.isFetching} accessibilityState={{ disabled: query.isFetching, busy: query.isFetchingNextPage }} onPress={() => { if (!query.isFetching) void query.fetchNextPage(); }} className="min-h-[44px] justify-center"><Text className="text-primary">{query.isFetchingNextPage ? 'Cargando miembros…' : 'Cargar más miembros'}</Text></Pressable> : null}
           <Pressable accessibilityRole="button" onPress={cerrar} className="min-h-[44px] justify-center"><Text className="text-[16px] font-semibold text-primary">Cerrar selector</Text></Pressable>

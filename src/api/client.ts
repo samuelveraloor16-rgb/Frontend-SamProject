@@ -159,13 +159,21 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 /** Mensaje amigable único para mostrar en la UI ante un error de API. */
+export function textoDeErrorSeguro(mensaje: string, respaldo = 'No se pudo completar la operación. Inténtalo de nuevo.'): string {
+  const tecnico = /[{}]|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\beyJ[\w-]+\.[\w-]+\.|Bearer\s|https?:\/\/|\/api\/|\b(?:Prisma|SQL|SELECT|INSERT|UPDATE|DELETE|statusCode|stack|undefined|null|TypeError|InternalServerError|JWT|token|password|must be|should not|is required)\b|\bat\s+\S+\s*\(|[A-Z]:\\/i;
+  return !mensaje.trim() || mensaje.length > 500 || tecnico.test(mensaje) ? respaldo : mensaje;
+}
 export function mensajeDeError(error: unknown, respaldo = 'Algo salió mal. Inténtalo de nuevo.'): string {
   if (error instanceof ApiRequestError) {
     if (error.statusCode === 429) {
       return 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.';
     }
     if (error.statusCode >= 500) return 'El servidor no está disponible. Inténtalo de nuevo.';
-    return error.mensajes.join('\n');
+    const alternativo = error.statusCode === 401 ? 'Tu sesión terminó. Inicia sesión de nuevo.'
+      : error.statusCode === 403 ? 'No tienes permiso para realizar esta acción.'
+        : error.statusCode === 404 ? 'Este elemento ya no está disponible. Actualiza la pantalla.'
+          : error.statusCode === 400 ? 'Revisa los datos e inténtalo de nuevo.' : respaldo;
+    return textoDeErrorSeguro(error.mensajes.join('\n'), alternativo);
   }
   return respaldo;
 }

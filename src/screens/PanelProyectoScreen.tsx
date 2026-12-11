@@ -39,8 +39,8 @@ function PanelSesion({ proyectoId, sello, jwt }: { proyectoId: string; sello: Se
     <ScrollView contentContainerStyle={styles.content}>
       {datos.proyecto && <><Text accessibilityRole="header" style={styles.heading}>{datos.proyecto.nombre}</Text>
         {datos.proyecto.archivado && <Text style={styles.archive}>Proyecto archivado · solo lectura</Text>}</>}
-      {(ocupado || datos.fase === 'inicial') && <View accessibilityLiveRegion="polite" style={styles.section}><ActivityIndicator color={colors.primary} /><Text style={styles.body}>Consultando un nuevo corte…</Text></View>}
-      {datos.error && <View accessibilityLiveRegion="polite" style={styles.warning}><Text style={styles.body}>{datos.error}</Text><Text style={styles.body}>No se muestran cifras anteriores. Reintenta cuando tengas conexión para comprobar el acceso y obtener otro corte.</Text></View>}
+      {(ocupado || datos.fase === 'inicial') && <View accessibilityLiveRegion="polite" style={styles.section}><ActivityIndicator color={colors.primary} /><Text style={styles.body}>Actualizando el panel…</Text></View>}
+      {datos.error && <View accessibilityLiveRegion="polite" style={styles.warning}><Text style={styles.body}>{datos.error}</Text><Text style={styles.body}>Conéctate y reintenta para ver información actualizada.</Text></View>}
       {datos.metricas && <MetricasPanel metricas={datos.metricas} />}
       {datos.metricas && <ReportesProyecto id={proyectoId} sello={sello} jwt={jwt} sinAcceso={controller.denegarAcceso} />}
       <PrimaryButton titulo={datos.error ? 'Reintentar panel' : 'Actualizar panel'} cargando={ocupado} onPress={() => void controller.cargar()} />
@@ -59,10 +59,10 @@ export function MetricasPanel({ metricas: m }: { metricas: MetricasProyecto }) {
       <View accessibilityRole="progressbar" accessibilityLabel="Avance del proyecto" accessibilityValue={{ min: 0, max: 100, now: m.progreso, text: `${m.progreso}%` }} style={styles.track}>
         <View style={[styles.fill, { width: `${m.progreso}%`, backgroundColor: colors.primary }]} />
       </View>
-      <Text style={styles.body}>{m.hechas} completadas · Total contable: {m.total}</Text>
+      <Text style={styles.body}>{m.hechas} completadas · Total: {m.total}</Text>
     </View>
-    <Text style={styles.note}>Corte del servidor: {new Date(m.calculadoEn).toLocaleString('es')} (hora del dispositivo). No indica cambios posteriores.</Text>
-    {m.total === 0 && <Text accessibilityLiveRegion="polite" style={styles.archive}>Este proyecto aún no tiene tareas contables.</Text>}
+    <Text style={styles.note}>Actualizado: {new Date(m.calculadoEn).toLocaleString('es')}</Text>
+    {m.total === 0 && <Text accessibilityLiveRegion="polite" style={styles.archive}>Este proyecto aún no tiene tareas.</Text>}
     <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.heading}>Tareas por estado</Text>
       <Barra etiqueta="Pendientes (sin iniciar)" valor={m.pendientes} total={m.total} color={colors.text} />
@@ -74,7 +74,6 @@ export function MetricasPanel({ metricas: m }: { metricas: MetricasProyecto }) {
     <View style={styles.warning}>
       <Text accessibilityRole="header" style={styles.heading}>Vencidas: {m.vencidas}</Text>
       <Text style={styles.body}>Son parte del trabajo pendiente, no un estado adicional.</Text>
-      <Text style={styles.note}>El servidor aplica el inicio de su día local para determinar el vencimiento; no se usa el reloj del móvil.</Text>
     </View>
     <Text style={styles.note}>Ritmo semanal no disponible en este panel.</Text>
   </>;

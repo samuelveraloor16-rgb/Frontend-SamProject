@@ -9,7 +9,7 @@ import { ErrorBanner } from './ErrorBanner';
 import { PrimaryButton } from './PrimaryButton';
 
 const eventos: Record<TipoPreferencia, string> = { TAREA_ASIGNADA: 'Tarea asignada', TAREA_POR_VENCER: 'Tarea por vencer', TAREA_VENCIDA: 'Tarea vencida', COMENTARIO: 'Comentario', MENCION: 'Mención' };
-const canales = { inApp: 'Dentro de la app', correo: 'Correo', push: 'Push' };
+const canales = { inApp: 'Dentro de la app', correo: 'Correo', push: 'En el dispositivo' };
 
 export function PreferenciasNotificaciones() {
   const { capturarSesion } = useAuth();
@@ -29,8 +29,8 @@ function PreferenciasSesion({ sello, jwt }: { sello: SelloSesion; jwt: string })
   const dirty = cambiosPendientes(datos.original, datos.borrador).length > 0;
   return <View style={{ marginTop: 28, borderTopWidth: 1, borderColor: '#DCE9DF', paddingTop: 24 }}>
     <Text accessibilityRole="header" style={{ fontFamily: 'Georgia', fontSize: 24, color: '#245B4A', marginBottom: 12 }}>Preferencias de notificaciones</Text>
-    <Text className="text-text mb-4">Elige qué avisos recibir y por qué canal. Los permisos y dispositivos push se gestionan por separado más abajo.</Text>
-    <Text className="text-text mb-4">Tus preferencias se guardan, pero el envío de correos todavía no está operativo</Text>
+    <Text className="text-text mb-4">Elige qué avisos recibir y dónde. Más abajo puedes gestionar tus dispositivos.</Text>
+    <Text className="text-text mb-4">Tus preferencias se guardan. Los avisos de tareas por correo todavía no están disponibles.</Text>
     <ErrorBanner mensaje={datos.error} />
     {ocupado && <><ActivityIndicator color="#245B4A" /><Text accessibilityLiveRegion="polite" className="text-text">{datos.fase === 'consultando' ? 'Consultando estado…' : 'Cargando preferencias…'}</Text></>}
     {datos.fase === 'error-carga' && <PrimaryButton titulo="Reintentar preferencias" onPress={() => void controller.cargar()} />}

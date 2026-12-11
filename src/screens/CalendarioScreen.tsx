@@ -298,9 +298,7 @@ export function CalendarioScreen() {
         {/* Ventana efectiva + total del rango (meta del backend, RF-18) */}
         {meta ? (
           <Text className="mt-2 px-1 text-[12px] leading-4 text-text opacity-75">
-            Horario: {zona}. {meta.totalDePorTareas} tareas en el intervalo consultado al servidor
-            {meta.desde && meta.hasta ? ` (${formatDiaMes(meta.desde)} – ${formatDiaMes(meta.hasta)}, UTC)` : ''}.
-            Los días visibles se agrupan en tu horario.
+            Las tareas se muestran en el horario de tu dispositivo.
           </Text>
         ) : null}
       </View>

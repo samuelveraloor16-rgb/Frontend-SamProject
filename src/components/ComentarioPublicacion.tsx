@@ -71,7 +71,7 @@ export function ComentarioPublicacion({ tareaId, sesion, vigente, perderAcceso, 
     {snapshot.fase === 'publicando' ? <Text accessibilityLiveRegion="polite" className="mt-2 text-text">Publicando comentario…</Text> : null}
     {snapshot.error || snapshot.mensaje ? <Text accessibilityLiveRegion="polite" className="mt-2 text-[14px] leading-5 text-text">{snapshot.error ?? snapshot.mensaje}</Text> : null}
     {snapshot.fase === 'incierto' ? <View className="mt-2 gap-2">
-      <Text className="text-[14px] leading-5 text-text">El texto, la tarea y la clave se conservan solo en memoria. Si abandonas esta pantalla, cierras o reinicias la app, perderás esta intención y publicar otra vez podría duplicar el comentario. No edites ni inicies otra publicación; reintenta únicamente esta misma intención. Después de 24 horas, verifica la situación antes de volver a publicar.</Text>
+      <Text className="text-[14px] leading-5 text-text">No se confirmó el envío. Usa este botón para reintentar sin duplicar el comentario. No edites ni publiques otro mientras tanto. Si sales de esta pantalla o cierras la app, perderás esta opción de reintento. Después de 24 horas, comprueba si el comentario ya aparece antes de volver a publicarlo.</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Reintentar la misma publicación"
         className="min-h-[44px] justify-center px-4"
         onPress={() => { if (contexto.activo && contexto.vigente()) void coordinador.reintentar(); }}>

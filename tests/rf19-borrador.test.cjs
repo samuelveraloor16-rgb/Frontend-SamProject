@@ -12,6 +12,7 @@ function load(file, deps = {}) {
   return exports;
 }
 const menciones = load('src/lib/menciones.ts');
+const editorVisible = load('src/lib/editorMencionesVisible.ts', { './menciones': menciones });
 const personas = [{ id: 'identificador_completo_1', nombre: 'Ana' }, { id: 'identificador_completo_2', nombre: 'Ana' }];
 const page = (n, datos, totalPaginas = 1) => ({ datos, meta: { pagina: n, totalPaginas, tamanoPagina: 20, total: datos.length } });
 function options(api) {
@@ -32,6 +33,7 @@ function harness(publicacion) {
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '@tanstack/react-query': { useInfiniteQuery: () => query },
     '../lib/menciones': menciones, '../lib/miembrosMencionables': { miembrosMencionablesOptions: () => ({}) },
+    '../lib/editorMencionesVisible': editorVisible,
     '../lib/comentariosLectura': { accesoComentariosDenegado: () => false },
     '../theme/colors': { colors: { primary: '#245B4A', text: '#34413A', background: '#F7F8F5' } },
   });
@@ -63,8 +65,8 @@ test('editor: inserta en selección UTF16, conserva extremos Unicode y homónimo
   assert.equal(selector.buttons.filter(b => b.props.accessibilityLabel?.startsWith('Mencionar a Ana')).length, 2);
   selector.buttons[1].props.onPress();
   ui = h.render();
-  assert.equal(ui.input.props.value, '😀 inicio @[identificador_completo_2] fin 🐱');
-  assert.equal(ui.input.props.selection.start, '😀 inicio @[identificador_completo_2]'.length);
+  assert.equal(ui.input.props.value, '😀 inicio @Ana fin 🐱');
+  assert.equal(ui.input.props.selection.start, '😀 inicio @Ana'.length);
   assert.ok(ui.text.includes('@Ana'));
   assert.ok(ui.nodes.some(n => n?.props?.accessibilityLabel === 'mención a Ana'));
   assert.equal(h.focusCount(), 1);
@@ -75,7 +77,7 @@ test('editor: edición libre, límites Unicode y sintaxis sin truncamiento UTF16
   for (const [texto, error] of [['😀'.repeat(4000), null], ['😀'.repeat(4001), '4000 caracteres'],
     [Array.from({ length: 21 }, (_, i) => `@[u${i}]`).join(''), '20 personas'], ['@[roto', 'Mención inválida']]) {
     ui.input.props.onChangeText(texto); ui = h.render();
-    assert.equal(ui.input.props.value, texto);
+    assert.equal(ui.input.props.value, editorVisible.vistaEditorMenciones(texto, new Map()).visible);
     if (error) assert.ok(ui.text.includes(error)); else assert.ok(!ui.text.includes('⚠'));
   }
   ui.input.props.onChangeText('texto editado @Ana @@[literal]'); ui = h.render();
@@ -94,12 +96,12 @@ test('editor: inserción en cursor consume @, repetidas cuentan una vez y IDs de
   ui.input.props.onSelectionChange({ nativeEvent: { selection: { start: 4, end: 4 } } });
   h.render().buttons[0].props.onPress(); h.render(true).buttons[0].props.onPress();
   ui = h.render();
-  assert.equal(ui.input.props.value, '😀 @[identificador_completo_1] final');
+  assert.equal(ui.input.props.value, '😀 @Ana final');
   const texto = '@[identificador_completo_1] @[identificador_completo_1] @[desconocido]';
   ui.input.props.onChangeText(texto); ui = h.render();
-  assert.equal(ui.input.props.value, texto);
+  assert.equal(ui.input.props.value, '@Ana @Ana @Persona');
   assert.equal(ui.nodes.filter(n => n?.props?.accessibilityLabel === 'mención a Ana').length, 2);
-  assert.ok(ui.text.includes('@[desconocido]'));
+  assert.ok(ui.text.includes('@Persona')); assert.ok(!ui.text.includes('@[desconocido]'));
   assert.equal(menciones.analizarTexto(texto).ids.length, 2);
 });
 test('selector: carga, vacío, error y búsqueda larga no filtran datos previos; cerrar conserva borrador', () => {
@@ -169,7 +171,7 @@ test('editor 3C: Publicar envía canónico exacto; guarda síncrona bloquea edic
   const publish = ui.buttons.find(b => b.props.accessibilityLabel === 'Publicar comentario');
   assert.equal(publish.props.disabled, false); publish.props.onPress();
   ui.input.props.onChangeText('no debe mutar'); ui.buttons[0].props.onPress();
-  assert.equal(h.render().input.props.value, ' Hola @[usr_2] ');
+  assert.equal(h.render().input.props.value, ' Hola @Persona ');
   assert.deepEqual(calls, [' Hola @[usr_2] ']);
   publicacion.bloqueado = true; ui = h.render();
   assert.equal(ui.input.props.editable, false); assert.equal(ui.buttons[0].props.disabled, true);
