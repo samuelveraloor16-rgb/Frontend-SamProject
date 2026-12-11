@@ -76,7 +76,7 @@ test('403/404/401 al marcar retira toda lista y descarta otros marcados tardíos
   }
 });
 test('fallo de listado inicial o página oculta copia sin autorizar; reintento reinicia página 1', async () => {
-  for (const error of [new ApiRequestError(403), new ApiRequestError(404), new ApiRequestError(503), new Error('red')]) {
+  for (const error of [new ApiRequestError(401), new ApiRequestError(403), new ApiRequestError(404), new ApiRequestError(503), new Error('red')]) {
     for (const mas of [false, true]) {
       let fail = false; const calls = [];
       const c = setup({ listarNotificaciones: async args => { calls.push(args.page); if (fail) throw error; return page(1); } });

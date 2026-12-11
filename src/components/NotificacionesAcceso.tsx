@@ -9,10 +9,14 @@ import { useRefrescoNotificaciones } from '../hooks/useRefrescoNotificaciones';
 export function NotificacionesAcceso({ abrir }: { abrir: () => void }) {
   const auth = useAuth();
   const sello = auth.capturarSesion();
+  const usuarioId = sello?.usuarioId, tokenVersion = sello?.tokenVersion, generation = sello?.generation;
+  const { esSesionActual } = auth;
+  const vigente = useCallback(() => esSesionActual(usuarioId !== undefined && tokenVersion !== undefined && generation !== undefined
+    ? { usuarioId, tokenVersion, generation } : null), [usuarioId, tokenVersion, generation, esSesionActual]);
   if (!sello) return null;
   return <AccesoSesion key={`${sello.usuarioId}:${sello.tokenVersion}:${sello.generation}`}
     contexto={`${sello.usuarioId}:${sello.tokenVersion}:${sello.generation}`}
-    vigente={() => auth.esSesionActual(sello)} abrir={abrir} />;
+    vigente={vigente} abrir={abrir} />;
 }
 
 function AccesoSesion({ contexto, vigente, abrir }: { contexto: string; vigente: () => boolean; abrir: () => void }) {
