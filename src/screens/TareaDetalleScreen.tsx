@@ -39,6 +39,7 @@ import { ComentariosSection } from '../components/ComentariosSection';
 import { accesoComentariosDenegado, comentariosKey } from '../lib/comentariosLectura';
 import { clavesInvalidacionTrasEditarTarea } from '../lib/accionesProyecto';
 import { invalidarClaves } from '../lib/cacheTareas';
+import { MoverTarea } from '../components/MoverTarea';
 
 type Ruta = RouteProp<RootStackParamList, 'TareaDetalle'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -151,6 +152,7 @@ export function TareaDetalleScreen() {
       proyecto={proyecto}
       etiquetasDisponibles={etiquetasQuery.data?.datos ?? []}
       etiquetasCargando={etiquetasQuery.isLoading}
+      puedeMover={proyectoQuery.isSuccess && !proyectoQuery.isError && proyecto?.id === tarea.proyectoId && !proyecto.archivado}
     />
   );
 }
@@ -160,6 +162,7 @@ type DetalleContenidoProps = {
   proyecto: Proyecto | null;
   etiquetasDisponibles: Etiqueta[];
   etiquetasCargando: boolean;
+  puedeMover: boolean;
 };
 
 /**
@@ -172,6 +175,7 @@ function DetalleContenido({
   proyecto,
   etiquetasDisponibles,
   etiquetasCargando,
+  puedeMover,
 }: DetalleContenidoProps) {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
@@ -657,6 +661,8 @@ function DetalleContenido({
         ) : null}
 
         <ComentariosSection key={tareaId} tareaId={tareaId} soloLectura={soloLectura} />
+
+        {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || agregarSubtarea.isPending || eliminar.isPending} /> : null}
 
         {/* Eliminar tarea */}
         {!soloLectura ? (

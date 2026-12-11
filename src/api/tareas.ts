@@ -72,6 +72,13 @@ export function crearTareaRapida(titulo: string, espacioId?: string): Promise<Ta
   });
 }
 
+/** RF-13: el servidor mueve la tarea raíz con sus subtareas, dentro del espacio. */
+export function moverTarea(tareaId: string, proyectoId: string): Promise<Tarea> {
+  return request<Tarea>(`/tareas/${encodeURIComponent(tareaId)}/mover`, {
+    method: 'POST', body: { proyectoId },
+  });
+}
+
 /** RF-14: transiciones libres entre PENDIENTE / EN_CURSO / HECHA. */
 export function cambiarEstadoTarea(tareaId: string, estado: EstadoTarea): Promise<Tarea> {
   return request<Tarea>(`/tareas/${tareaId}/estado`, { method: 'PATCH', body: { estado } });
