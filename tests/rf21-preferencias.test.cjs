@@ -43,11 +43,11 @@ test('API: errores 400/401/429/500/red sin retry ni cierre global de sesión nue
     for (const write of [false, true]) {
       let calls = 0, logout = 0;
       const cl = load('api/client', { './config': { API_BASE_URL: 'https://example.invalid' }, './tokenStorage': { getToken: () => 'new', getTokenVersion: () => 2 } }, {
-        fetch: async () => { calls++; if (!status) throw new Error('offline'); return { status, ok: false, text: async () => JSON.stringify({ message: 'error' }) }; },
+        fetch: async () => { calls++; if (!status) throw new Error('offline'); return new Response(JSON.stringify({ message: 'error' }), { status, headers: status === 429 ? { 'Retry-After': '17' } : {} }); },
       });
       cl.setUnauthorizedHandler(() => logout++);
       const a = load('api/preferenciasNotificaciones', { './client': cl });
-      await assert.rejects(write ? a.actualizarPreferenciasNotificaciones([{ tipo: 'COMENTARIO', correo: true }], 'old') : a.obtenerPreferenciasNotificaciones('old'), e => e.statusCode === status);
+      await assert.rejects(write ? a.actualizarPreferenciasNotificaciones([{ tipo: 'COMENTARIO', correo: true }], 'old') : a.obtenerPreferenciasNotificaciones('old'), e => e.statusCode === status && e.retryAfterSeconds === (status === 429 ? 17 : null));
       assert.equal(calls, 1); assert.equal(logout, 0);
     }
   }
