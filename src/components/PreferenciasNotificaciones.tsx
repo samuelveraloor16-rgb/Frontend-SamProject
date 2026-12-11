@@ -1,55 +1,20 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { useAuth } from '../auth/AuthContext';
-import type { SelloSesion } from '../auth/SessionController';
-import { getToken } from '../api/tokenStorage';
-import { actualizarPreferenciasNotificaciones, obtenerPreferenciasNotificaciones, type TipoPreferencia } from '../api/preferenciasNotificaciones';
-import { cambiosPendientes, PreferenciasNotificacionesController } from '../lib/PreferenciasNotificacionesController';
-import { ErrorBanner } from './ErrorBanner';
-import { PrimaryButton } from './PrimaryButton';
+import { Text, View } from 'react-native';
 
-const eventos: Record<TipoPreferencia, string> = { TAREA_ASIGNADA: 'Tarea asignada', TAREA_POR_VENCER: 'Tarea por vencer', TAREA_VENCIDA: 'Tarea vencida', COMENTARIO: 'Comentario', MENCION: 'Mención' };
-// Solo eventos con productor in-app conectado en el entorno actual. La matriz
-// completa sigue en el controlador para no modificar preferencias ocultas.
-const eventosVisibles: readonly TipoPreferencia[] = ['TAREA_ASIGNADA', 'COMENTARIO', 'MENCION'];
-
+/**
+ * Avisos de SamProject en Perfil (RF-20/RF-21).
+ *
+ * Las notificaciones internas (asignación, comentario, mención) forman parte del
+ * funcionamiento normal: la bandeja las recibe siempre y no se activan ni se
+ * desactivan por evento. Los avisos al teléfono todavía no son funcionales, así
+ * que sus preferencias (y las de correo y recordatorios) siguen ocultas y aquí
+ * no se pide ningún permiso del sistema. Las claves y valores persistidos viven
+ * en `api/preferenciasNotificaciones` y `lib/PreferenciasNotificacionesController`
+ * y no se modifican desde esta pantalla.
+ */
 export function PreferenciasNotificaciones() {
-  const { capturarSesion } = useAuth();
-  const sello = capturarSesion(), jwt = getToken();
-  return sello && jwt ? <PreferenciasSesion key={`${sello.usuarioId}:${sello.generation}:${sello.tokenVersion}`} sello={sello} jwt={jwt} /> : null;
-}
-function PreferenciasSesion({ sello, jwt }: { sello: SelloSesion; jwt: string }) {
-  const { esSesionActual, salirLocalSiSesionActual } = useAuth();
-  const [controller] = useState(() => new PreferenciasNotificacionesController({
-    sello, jwt, vigente: esSesionActual,
-    consultar: obtenerPreferenciasNotificaciones, guardar: actualizarPreferenciasNotificaciones,
-    unauthorized: capturado => { if (esSesionActual(capturado)) void salirLocalSiSesionActual(capturado, 'Tu sesión expiró. Inicia sesión nuevamente.'); },
-  }));
-  const datos = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  useEffect(() => { controller.activar(); void controller.cargar(); return controller.dispose; }, [controller]);
-  const ocupado = datos.fase === 'cargando' || datos.fase === 'consultando';
-  const dirty = cambiosPendientes(datos.original, datos.borrador).length > 0;
   return <View style={{ marginTop: 28, borderTopWidth: 1, borderColor: '#DCE9DF', paddingTop: 24 }}>
-    <Text accessibilityRole="header" style={{ fontFamily: 'Georgia', fontSize: 24, color: '#245B4A', marginBottom: 12 }}>Preferencias de notificaciones</Text>
-    <Text className="text-text mb-4">Elige qué avisos ver dentro de la app.</Text>
-    <ErrorBanner mensaje={datos.error} />
-    {ocupado && <><ActivityIndicator color="#245B4A" /><Text accessibilityLiveRegion="polite" className="text-text">{datos.fase === 'consultando' ? 'Consultando estado…' : 'Cargando preferencias…'}</Text></>}
-    {datos.fase === 'error-carga' && <PrimaryButton titulo="Reintentar preferencias" onPress={() => void controller.cargar()} />}
-    {datos.borrador?.filter(fila => eventosVisibles.includes(fila.tipo)).map(fila => <View key={fila.tipo} style={{ borderBottomWidth: 1, borderColor: '#DCE9DF', paddingVertical: 14 }}>
-      <Text accessibilityRole="header" className="text-primary font-semibold mb-2">{eventos[fila.tipo]}</Text>
-      {(['inApp'] as const).map(canal => {
-        const obligatorio = fila.tipo === 'MENCION';
-        const disabled = obligatorio || datos.fase !== 'listo';
-        return <Pressable key={canal} accessibilityRole="switch" accessibilityLabel={`${eventos[fila.tipo]}: Dentro de la app${obligatorio ? ', obligatorio' : ''}`} accessibilityState={{ checked: fila[canal], disabled }} disabled={disabled} onPress={() => controller.editar(fila.tipo, canal, !fila[canal])} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <Text className="text-text" style={{ flex: 1 }}>Dentro de la app{obligatorio ? ' (obligatorio)' : ''}</Text>
-          <Text style={{ color: '#245B4A', backgroundColor: fila[canal] ? '#DCE9DF' : '#F7F8F5', borderColor: '#245B4A', borderWidth: 1, borderRadius: 8, paddingVertical: 5, paddingHorizontal: 10 }}>{fila[canal] ? 'Activado' : 'Desactivado'}</Text>
-        </Pressable>;
-      })}
-      {datos.fase === 'revisar' && datos.original && <Text className="text-text mt-2">Estado consultado: Dentro de la app {datos.original.find(f => f.tipo === fila.tipo)?.inApp ? 'activado' : 'desactivado'}.</Text>}
-    </View>)}
-    {datos.mensaje && <Text accessibilityLiveRegion="polite" className="text-text my-3">{datos.mensaje}</Text>}
-    {(datos.fase === 'incierto' || datos.fase === 'consultando') && <PrimaryButton titulo="Consultar estado de preferencias" onPress={() => void controller.cargar()} cargando={datos.fase === 'consultando'} />}
-    {datos.fase === 'revisar' && <PrimaryButton titulo="He revisado; continuar" onPress={controller.aceptarRevision} />}
-    {datos.borrador && <View style={{ marginTop: 16 }}><PrimaryButton titulo="Guardar preferencias" onPress={() => void controller.guardar()} cargando={datos.fase === 'guardando'} deshabilitado={datos.fase !== 'listo' || !dirty} /></View>}
+    <Text accessibilityRole="header" style={{ fontFamily: 'Georgia', fontSize: 24, color: '#245B4A', marginBottom: 12 }}>Notificaciones</Text>
+    <Text className="text-text mb-3">Los avisos dentro de la app no se activan ni se desactivan: cuando alguien te asigna una tarea, comenta o te menciona, el aviso queda en tu bandeja.</Text>
+    <Text className="text-text">Los avisos al teléfono todavía no están disponibles. Cuando lo estén, podrás elegir cuáles quieres recibir allí.</Text>
   </View>;
 }
