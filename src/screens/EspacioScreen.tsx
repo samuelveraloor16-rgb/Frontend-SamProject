@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -7,6 +7,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -18,10 +19,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { obtenerEspacio } from '../api/espacios';
 import { crearProyecto, listarProyectos } from '../api/proyectos';
 import { ProyectosArchivados } from '../components/ProyectosArchivados';
+import { SelectorMiembrosProyecto } from '../components/SelectorMiembrosProyecto';
+import { entradaAIso } from '../lib/fechaEntrada';
+import { resultadoIncierto } from '../lib/accionesProyecto';
+import { getTokenVersion } from '../api/tokenStorage';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
-import type { RolEspacio } from '../api/types';
+import type { Proyecto, RolEspacio } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState } from '../components/EmptyState';
 import { ProgresoBar } from '../components/ProgresoBar';
@@ -250,7 +255,8 @@ export function EspacioScreen() {
         )}
       />
 
-      <CrearProyectoModal
+      {modalProyecto ? <CrearProyectoModal
+        key={`${auth.usuario?.id}:${espacioId}`}
         visible={modalProyecto}
         espacioId={espacioId}
         onCerrar={() => setModalProyecto(false)}
@@ -259,13 +265,13 @@ export function EspacioScreen() {
           void queryClient.invalidateQueries({ queryKey: ['proyectos', espacioId] });
           navigation.navigate('Proyecto', { proyectoId });
         }}
-      />
+      /> : null}
     </View>
   );
 }
 
-/** Modal de creación de proyecto: nombre + descripción. Las fechas y miembros llegan en un tramo posterior. */
-function CrearProyectoModal({
+/** RF10: fechas y miembros opcionales; el servidor incorpora al creador. */
+export function CrearProyectoModal({
   visible,
   espacioId,
   onCerrar,
@@ -278,20 +284,40 @@ function CrearProyectoModal({
 }) {
   const [nombre, setNombre] = useState('');
   const [descripcion, setDescripcion] = useState('');
+  const [fechaInicio, setFechaInicio] = useState('');
+  const [fechaFin, setFechaFin] = useState('');
+  const [miembros, setMiembros] = useState<Proyecto['miembros']>([]);
+  const [miembrosModificados, setMiembrosModificados] = useState(false);
+  const [incierto, setIncierto] = useState(false);
+  const ocupado = useRef(false);
+  const version = getTokenVersion();
+  const contexto = useGuardaContexto(`${espacioId}:${version}`);
+  const queryClient = useQueryClient();
+  const inicio = fechaInicio.trim() ? entradaAIso(fechaInicio.trim()) : undefined;
+  const fin = fechaFin.trim() ? entradaAIso(fechaFin.trim()) : undefined;
+  const errorFecha = inicio === null || fin === null ? 'Usa fechas válidas en formato AAAA-MM-DD.'
+    : inicio && fin && Date.parse(fin) < Date.parse(inicio) ? 'La fecha de fin no puede ser anterior al inicio.' : null;
 
   const crear = useMutation({
-    mutationFn: () =>
+    mutationFn: (_op: { vigente: () => boolean }) =>
       crearProyecto(espacioId, {
         nombre: nombre.trim(),
         descripcion: descripcion.trim() || undefined,
+        fechaInicio: inicio || undefined,
+        fechaFin: fin || undefined,
+        ...(miembrosModificados ? { miembros: miembros.map(m => m.id) } : {}),
       }),
-    onSuccess: (proyecto) => {
+    onSuccess: (proyecto, op) => {
+      void queryClient.invalidateQueries({ queryKey: ['proyectos', espacioId] });
+      if (!op.vigente()) return;
       setNombre('');
       setDescripcion('');
       onCreado(proyecto.id);
     },
+    onError: (e, op) => { if (op.vigente() && resultadoIncierto(e)) setIncierto(true); },
+    onSettled: () => { ocupado.current = false; },
   });
-  const valido = nombre.trim().length >= 2;
+  const valido = nombre.trim().length >= 2 && !errorFecha && !incierto;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCerrar}>
@@ -299,7 +325,7 @@ function CrearProyectoModal({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 justify-end bg-black/40"
       >
-        <View className="rounded-t-3xl bg-background px-5 pb-10 pt-3">
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: '90%' }} contentContainerStyle={{ paddingBottom: 40 }} className="rounded-t-3xl bg-background px-5 pt-3">
           <View className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-secondary" />
           <Text style={{ fontFamily: 'Georgia' }} className="text-[18px] text-primary">
             Nuevo proyecto
@@ -324,6 +350,11 @@ function CrearProyectoModal({
             multiline
             className="mt-3 min-h-[72px] rounded-xl border border-secondary bg-white px-4 py-3 text-[15px] text-text"
           />
+          <TextInput accessibilityLabel="Inicio del proyecto (AAAA-MM-DD, opcional)" placeholder="Inicio (AAAA-MM-DD, opcional)" value={fechaInicio} onChangeText={setFechaInicio} className="mt-3 min-h-[48px] rounded-xl border border-secondary bg-white px-4 text-text" />
+          <TextInput accessibilityLabel="Fin del proyecto (AAAA-MM-DD, opcional)" placeholder="Fin (AAAA-MM-DD, opcional)" value={fechaFin} onChangeText={setFechaFin} className="mb-3 mt-3 min-h-[48px] rounded-xl border border-secondary bg-white px-4 text-text" />
+          <Text className="mb-3 text-[13px] text-text">El creador se añade automáticamente como miembro del proyecto.</Text>
+          <SelectorMiembrosProyecto espacioId={espacioId} valor={miembros} disabled={crear.isPending || incierto} onChange={personas => { setMiembros(personas); setMiembrosModificados(true); }} />
+          {errorFecha || incierto ? <Text accessibilityLiveRegion="polite" className="text-[#8C2F28]">{incierto ? 'No se pudo confirmar la creación. Cierra y actualiza los proyectos antes de volver a intentarlo.' : errorFecha}</Text> : null}
           {crear.isError ? (
             <Text className="mt-2 text-[13px] leading-5 text-[#B3261E]">
               {mensajeDeError(crear.error)}
@@ -341,7 +372,7 @@ function CrearProyectoModal({
               accessibilityRole="button"
               accessibilityLabel="Crear proyecto"
               disabled={!valido || crear.isPending}
-              onPress={() => crear.mutate()}
+              onPress={() => { const actual = contexto.capturar(); const vigente = () => version === getTokenVersion() && actual(); if (!valido || ocupado.current || !vigente()) return; ocupado.current = true; crear.mutate({ vigente }); }}
               className={`flex-1 items-center rounded-xl py-3 ${!valido || crear.isPending ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
             >
               {crear.isPending ? (
@@ -351,7 +382,7 @@ function CrearProyectoModal({
               )}
             </Pressable>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </Modal>
   );

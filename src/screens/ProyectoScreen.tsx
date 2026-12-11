@@ -38,6 +38,7 @@ import {
 import { eliminarClaves, invalidarClaves } from '../lib/cacheTareas';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { GestionProyecto } from '../components/GestionProyecto';
+import { FichaProyecto } from '../components/FichaProyecto';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Proyecto'>;
@@ -276,6 +277,7 @@ export function ProyectoScreen() {
         }
         ListHeaderComponent={
           <>
+            {proyecto && proyectoQuery.isSuccess && !proyectoQuery.isError && !sinAcceso ? <FichaProyecto proyecto={proyecto} /> : null}
             {proyecto && proyectoQuery.isSuccess && !proyectoQuery.isError && !sinAcceso ? <GestionProyecto key={proyecto.id} proyecto={proyecto} /> : null}
             {/* Alta contextual: visible al inicio del cuerpo, sin buscar un FAB. */}
             {!archivado ? (
@@ -385,12 +387,6 @@ export function ProyectoScreen() {
                 </Text>
               )}
             </View>
-
-            {proyecto?.descripcion ? (
-              <Text className="mt-3 px-1 text-[13px] leading-5 text-text opacity-80">
-                {proyecto.descripcion}
-              </Text>
-            ) : null}
 
             {/* Encabezado de la lista */}
             <View className="mb-2 mt-6 flex-row items-center justify-between">

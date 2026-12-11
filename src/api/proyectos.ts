@@ -16,6 +16,7 @@ export type CrearProyectoInput = {
   descripcion?: string;
   fechaInicio?: string;
   fechaFin?: string;
+  miembros?: string[];
 };
 
 export function crearProyecto(
@@ -37,6 +38,7 @@ export type ActualizarProyectoInput = {
   descripcion?: string | null;
   fechaInicio?: string | null;
   fechaFin?: string | null;
+  miembros?: string[];
 };
 
 export function actualizarProyecto(id: string, input: ActualizarProyectoInput): Promise<Proyecto> {
