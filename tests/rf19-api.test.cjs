@@ -44,6 +44,18 @@ function setup({ data = {}, status = 200, replay, failure, bodyFailure } = {}) {
     unauthorized: () => unauthorized };
 }
 const plain = value => JSON.parse(JSON.stringify(value));
+test('badge: total backend de pendientes, no longitud de la página y errores nunca cero', async () => {
+  const api = setup({ data: { datos: [aviso], meta: { ...meta, total: 137 } } });
+  assert.equal(await api.obtenerTotalNotificacionesPendientes(), 137);
+  checkCall(api, '/notificaciones?page=1&pageSize=1&leida=false');
+  for (const status of [401, 429, 503]) {
+    await assert.rejects(setup({ status }).obtenerTotalNotificacionesPendientes());
+  }
+  for (const total of [undefined, -1, '3', 0.5]) {
+    await assert.rejects(setup({ data: { datos: [], meta: { total } } }).obtenerTotalNotificacionesPendientes());
+  }
+  assert.equal(await setup({ data: { datos: [], meta: { total: 0 } } }).obtenerTotalNotificacionesPendientes(), 0);
+});
 function checkCall(api, path, method = 'GET') {
   assert.equal(api.calls.length, 1);
   const call = api.calls[0];

@@ -21,6 +21,7 @@ import { TareaFab } from '../components/TareaFab';
 import { NombreEspacioForm } from '../components/NombreEspacioForm';
 import { useEspacios } from '../hooks/useEspacios';
 import { InvitacionesAcceso } from '../components/InvitacionesAcceso';
+import { NotificacionesAcceso } from '../components/NotificacionesAcceso';
 
 const ROL_LABEL: Record<string, string> = {
   ADMINISTRADOR: 'Administrador',
@@ -120,9 +121,7 @@ export function HomeScreen() {
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Perfil')} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
           <Text className="text-primary font-semibold underline">Perfil</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Notificaciones" onPress={() => navigation.navigate('Notificaciones')} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
-          <Text className="text-primary font-semibold underline">Notificaciones</Text>
-        </Pressable>
+        <NotificacionesAcceso abrir={() => navigation.navigate('Notificaciones')} />
         <View className="mt-4 h-[3px] w-14 rounded-full bg-tertiary" />
         <InvitacionesAcceso revision={revisionInvitaciones} />
 

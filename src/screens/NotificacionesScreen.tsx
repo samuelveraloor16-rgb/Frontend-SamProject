@@ -46,7 +46,7 @@ function NotificacionesSesion({ vigente, volver, abrir, alMarcar }: { vigente: (
       {!state.error ? <Accion titulo="Actualizar notificaciones" bloqueado={bloqueado} ejecutar={() => void controller.cargar()} /> : null}
       {cargando ? <View accessibilityLiveRegion="polite"><ActivityIndicator color={colors.primary} /><Texto texto="Cargando notificaciones…" /></View> : null}
       {state.error ? <View accessibilityLiveRegion="polite"><Texto texto={state.error} /><Accion titulo="Reintentar cargar notificaciones" ejecutar={() => void controller.cargar()} /></View> : null}
-      {!cargando && !state.error && !state.avisos.length ? <Texto texto={state.filtro === 'pendientes' ? 'No tienes notificaciones pendientes' : state.filtro === 'leidas' ? 'No tienes notificaciones leídas' : 'Aún no tienes notificaciones'} /> : null}
+      {!cargando && !state.error && !state.mensaje && !state.avisos.length ? <Texto texto={state.filtro === 'pendientes' ? 'No tienes notificaciones pendientes' : state.filtro === 'leidas' ? 'No tienes notificaciones leídas' : 'Aún no tienes notificaciones'} /> : null}
       {state.avisos.map(aviso => {
         const fecha = formatFechaHora(aviso.creadoEn);
         const marcando = state.marcando.includes(aviso.id);

@@ -276,6 +276,7 @@ test('Home con personal y equipo existentes ofrece Crear espacio; carga más sol
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
     '../hooks/useEspacios': { useEspacios: () => query }, '../../assets/Logo.png': 1,
     '../components/InvitacionesAcceso': { InvitacionesAcceso: 'InvitacionesAcceso' },
+    '../components/NotificacionesAcceso': { NotificacionesAcceso: 'NotificacionesAcceso' },
   }).HomeScreen;
   state.begin(); let tree = Home();
   button(tree, 'Crear espacio de equipo').props.onPress();

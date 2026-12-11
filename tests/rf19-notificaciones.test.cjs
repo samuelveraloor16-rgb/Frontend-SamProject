@@ -15,14 +15,14 @@ const notice = (id, leida = false) => ({ id, tipo: 'MENCION', titulo: 'Te mencio
   leida, datos: { tareaId: 'privado', comentarioId: 'privado' }, creadoEn: '2026-11-19T12:00:00.000Z' });
 const page = (n, datos = [notice('a')], totalPaginas = 2) => ({ datos, meta: { pagina: n, totalPaginas } });
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
-function setup(api = {}, vigente = () => true) {
+function setup(api = {}, vigente = () => true, alMarcar) {
   const { NotificacionesController } = load('src/lib/NotificacionesController.ts', {
     '../api/notificaciones': { listarNotificaciones: async () => page(1), marcarNotificacionLeida: async id => notice(id, true), ...api },
     '../api/client': { ApiRequestError },
     '../api/tareas': { obtenerTarea: async id => ({ id, proyectoId: 'pro_actual' }), ...api.tareas },
     '../api/proyectos': { obtenerProyecto: async id => ({ id, espacioId: 'esp_actual', archivado: false }), ...api.proyectos },
   });
-  return new NotificacionesController(vigente);
+  return new NotificacionesController(vigente, alMarcar);
 }
 test('lista propia: orden servidor, páginas 20, final y actualizar desde 1 sin datos viejos', async () => {
   const calls = [];
@@ -279,5 +279,14 @@ test('foreground solo con foco, transición real, límite 5s y cleanup sin polli
     now = 5000; listener('active'); assert.equal(calls, 1);
     listener('background'); listener('active'); assert.equal(calls, 2);
     cleanup(); assert.equal(removed, 1); assert.equal(cleared, 1);
+    now = 10000; listener('background'); listener('active'); assert.equal(calls, 2);
   } finally { Date.now = old; }
+});
+test('marcado confirmado o incierto invalida indicador sin calcular saldo; fallo de acceso no es vacío', async () => {
+  for (const incierto of [false, true]) {
+    let invalidaciones = 0;
+    const c = setup({ marcarNotificacionLeida: async id => { if (incierto) throw new ApiRequestError(503); return notice(id, true); } }, () => true, () => invalidaciones++);
+    await c.cargar(); await c.marcar('a'); assert.equal(invalidaciones, 1);
+  }
+  assert.doesNotMatch(render({ avisos: [], mensaje: 'No se pudo abrir la tarea ni verificar el acceso' }).text, /Aún no tienes/);
 });

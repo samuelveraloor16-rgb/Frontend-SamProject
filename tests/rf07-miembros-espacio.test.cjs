@@ -464,6 +464,7 @@ test('salida personal con cero espacios: reset a Inicio, lista vacía real y Hom
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
     '../hooks/useEspacios': { useEspacios: () => ({ espacios: result.data.datos, isSuccess: true, data: { pages: [result.data] } }) },
     '../../assets/Logo.png': 1, '../components/InvitacionesAcceso': { InvitacionesAcceso: 'InvitacionesAcceso' },
+    '../components/NotificacionesAcceso': { NotificacionesAcceso: 'NotificacionesAcceso' },
   }).HomeScreen;
   const tree = Home(); assert.match(text(tree), /Tus espacios/);
   assert.ok(button(tree, 'Crear espacio de equipo')); assert.equal(nav.length, 0);
