@@ -114,7 +114,7 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     {query.isPending && <ActivityIndicator color={colors.primary} />}
     {query.isError && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] text-[#8C2F28]">{mensajeMiembros(query.error)}</Text>}
     {!!espacio && <Text className="mt-3 text-[13px] leading-5 text-text">
-      {espacio.esPersonal ? 'En el espacio personal no se pueden eliminar miembros.'
+      {espacio.esPersonal ? 'Este es tu espacio personal: en él no se eliminan miembros. Para trabajar con otras personas, usa un espacio de equipo.'
         : esAdmin ? 'Puedes eliminar a otra persona desde su ficha.' : 'Solo un administrador puede cambiar roles o eliminar miembros.'}
     </Text>}
     {data?.datos.map(miembro => <View key={miembro.usuarioId} style={{ alignSelf: 'stretch' }} className="mt-3 border-t border-secondary pt-3">

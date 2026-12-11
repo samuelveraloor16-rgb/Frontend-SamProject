@@ -164,6 +164,9 @@ test('personal: sin salir/quitar, rol se mantiene sujeto al backend', () => {
   const h = harness({ personal: true }); const tree = h.render();
   assert.equal(button(tree, 'Abandonar espacio'), undefined); assert.equal(button(tree, 'Eliminar miembro: Persona QA'), undefined);
   assert.ok(button(tree, 'Cambiar rol de Persona QA'));
+  // Mensaje claro del espacio personal, sin códigos ni jerga.
+  assert.match(text(tree), /espacio personal/i); assert.match(text(tree), /no se eliminan miembros/i);
+  assert.doesNotMatch(text(tree), /\b400\b|\b403\b|\b409\b|esPersonal|miRol|backend/i);
 });
 test('permiso revocado mientras confirmación abierta bloquea handler antiguo', async () => {
   const h = harness(); button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
