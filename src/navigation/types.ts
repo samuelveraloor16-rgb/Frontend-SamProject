@@ -24,6 +24,8 @@ export type RootStackParamList = {
   Proyecto: { proyectoId: string };
   /** Panel RF22: consulta dedicada, solo lectura. */
   PanelProyecto: { proyectoId: string };
+  /** Historial de actividad Fase 3: lectura paginada, sin mutaciones. */
+  Historial: { tipo: 'proyecto' | 'tarea'; id: string };
   /**
    * Lista de tareas con filtros (RF-16).
    * - `proyectoId`: tareas de un proyecto.

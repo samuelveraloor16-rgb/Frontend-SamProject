@@ -12,6 +12,7 @@ import { BandejaTabScreen } from '../screens/BandejaTabScreen';
 import { EspacioScreen } from '../screens/EspacioScreen';
 import { MiembrosEspacioScreen } from '../screens/MiembrosEspacioScreen';
 import { ProyectoScreen } from '../screens/ProyectoScreen';
+import { HistorialScreen } from '../screens/HistorialScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { PanelProyectoScreen } from '../screens/PanelProyectoScreen';
 import { TareasScreen } from '../screens/TareasScreen';
@@ -171,6 +172,7 @@ export function AppNavigator() {
             <Stack.Screen name="Espacio" component={EspacioScreen} />
             <Stack.Screen name="MiembrosEspacio" component={MiembrosEspacioScreen} />
             <Stack.Screen name="Proyecto" component={ProyectoScreen} />
+            <Stack.Screen name="Historial" component={HistorialScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} />
             <Stack.Screen name="PanelProyecto" component={PanelProyectoScreen} />
             <Stack.Screen name="Tareas" component={TareasScreen} />

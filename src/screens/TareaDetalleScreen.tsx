@@ -33,6 +33,7 @@ import { PrioridadBadge, PRIORIDAD_ORDEN } from '../components/PrioridadBadge';
 import { formatFechaCorta } from '../lib/format';
 import { entradaAIso, isoAEntrada } from '../lib/fechaEntrada';
 import { ComentariosSection } from '../components/ComentariosSection';
+import { PrimaryButton } from '../components/PrimaryButton';
 import { accesoComentariosDenegado, comentariosKey } from '../lib/comentariosLectura';
 import { accesoDenegado, clavesInvalidacionTrasEditarTarea, resultadoIncierto } from '../lib/accionesProyecto';
 import { invalidarClaves } from '../lib/cacheTareas';
@@ -586,6 +587,7 @@ function DetalleContenido({
         ) : null}
 
         <ComentariosSection key={tareaId} tareaId={tareaId} soloLectura={soloLectura} />
+        <PrimaryButton titulo="Ver historial de la tarea" onPress={() => navigation.navigate('Historial', { tipo: 'tarea', id: tareaId })} />
 
         {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={bloqueado || hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || eliminar.isPending} /> : null}
 

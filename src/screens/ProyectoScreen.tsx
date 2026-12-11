@@ -326,6 +326,7 @@ export function ProyectoScreen() {
             >
               <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '600' }}>Ver panel del proyecto</Text>
             </Pressable>
+            <PrimaryButton titulo="Ver historial del proyecto" onPress={() => navigation.navigate('Historial', { tipo: 'proyecto', id: proyectoId })} />
             {archivado ? (
               <View className="mb-4 flex-row items-center gap-2 rounded-xl border border-tertiary bg-[#FBF9EE] px-4 py-3">
                 <Ionicons name="archive-outline" size={18} color={colors.text} />
