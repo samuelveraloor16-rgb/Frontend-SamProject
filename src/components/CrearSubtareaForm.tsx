@@ -5,7 +5,11 @@ import { crearSubtarea, type CrearSubtareaInput } from '../api/tareas';
 import { mensajeDeError } from '../api/client';
 import { SelectorEtiquetasTarea } from './SelectorEtiquetasTarea';
 import { SelectorResponsableTarea } from './SelectorResponsableTarea';
-import type { Tarea } from '../api/types';
+import { FechaLimiteField } from './FechaLimiteField';
+import { PickerModal } from './PickerModal';
+import { PrioridadBadge, PRIORIDAD_ORDEN } from './PrioridadBadge';
+import { entradaAIso } from '../lib/fechaEntrada';
+import type { PrioridadTarea, Tarea } from '../api/types';
 import { accesoDenegado, clavesInvalidacionTrasEditarTarea, resultadoIncierto } from '../lib/accionesProyecto';
 import { invalidarClaves } from '../lib/cacheTareas';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
@@ -23,6 +27,9 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
   const [titulo, setTitulo] = useState('');
   const [etiquetas, setEtiquetas] = useState<string[]>([]);
   const [responsable, setResponsable] = useState<Tarea['responsable']>(null);
+  const [prioridad, setPrioridad] = useState<PrioridadTarea>('MEDIA');
+  const [fechaLimite, setFechaLimite] = useState('');
+  const [elegirPrioridad, setElegirPrioridad] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [incierto, setIncierto] = useState(false);
   const [etiquetaPendiente, setEtiquetaPendiente] = useState(false);
@@ -32,7 +39,7 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     onSuccess: (_tarea, op) => {
       invalidarClaves(client, clavesInvalidacionTrasEditarTarea(op));
       if (!op.vigente()) return;
-      setTitulo(''); setEtiquetas([]); setResponsable(null); setMensaje('Subtarea creada.');
+      setTitulo(''); setEtiquetas([]); setResponsable(null); setPrioridad('MEDIA'); setFechaLimite(''); setMensaje('Subtarea creada.');
     },
     onError: (error, op) => {
       if (!op.vigente()) return;
@@ -45,7 +52,9 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     onSettled: (_data, _error, op) => { ocupado.current = false; op.terminar(); },
   });
   const bloqueado = disabled || crear.isPending || etiquetaPendiente || incierto;
-  const puedeCrear = !bloqueado && titulo.trim().length > 0 && titulo.trim().length <= 200;
+  const fechaIso = fechaLimite.trim() ? entradaAIso(fechaLimite) : null;
+  const fechaInvalida = fechaLimite.trim() !== '' && fechaIso === null;
+  const puedeCrear = !bloqueado && titulo.trim().length > 0 && titulo.trim().length <= 200 && !fechaInvalida;
   const enviar = () => {
     if (!puedeCrear || ocupado.current) return;
     const captura = contexto.capturar();
@@ -55,12 +64,25 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     const terminar = onInicio();
     if (!terminar) return;
     ocupado.current = true; setMensaje(null);
-    crear.mutate({ tareaId, proyectoId, espacioId, input: { titulo: titulo.trim(), etiquetas: [...etiquetas], responsableId: responsable?.id ?? null }, vigente, terminar });
+    const input: CrearSubtareaInput = { titulo: titulo.trim(), etiquetas: [...etiquetas], responsableId: responsable?.id ?? null };
+    if (prioridad !== 'MEDIA') input.prioridad = prioridad;
+    if (fechaIso) input.fechaLimite = fechaIso;
+    crear.mutate({ tareaId, proyectoId, espacioId, input, vigente, terminar });
   };
   return <View className="mt-4">
     <TextInput accessibilityLabel="Título de la nueva subtarea" value={titulo} onChangeText={setTitulo}
       editable={!bloqueado} maxLength={200} placeholder="Añadir subtarea…" placeholderTextColor="#8A968E"
       className="mb-3 min-h-[48px] rounded-xl border border-secondary bg-background px-4 text-[15px] text-text" />
+    <Text className="mb-1.5 text-[13px] font-semibold text-text">Prioridad</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Prioridad de la subtarea" disabled={bloqueado}
+      onPress={() => setElegirPrioridad(true)} className="mb-4 min-h-[48px] justify-center rounded-xl border border-secondary px-4">
+      <PrioridadBadge prioridad={prioridad} />
+    </Pressable>
+    <PickerModal<PrioridadTarea> visible={elegirPrioridad && !bloqueado} titulo="Prioridad de la subtarea"
+      opciones={PRIORIDAD_ORDEN.map(p => ({ valor:p, etiqueta:{ BAJA:'Baja', MEDIA:'Media', ALTA:'Alta', URGENTE:'Urgente' }[p] }))}
+      valor={prioridad} onSeleccionar={p => { if (p && !bloqueado) setPrioridad(p); }} onCerrar={() => setElegirPrioridad(false)} mostrarLimpiar={false} />
+    <FechaLimiteField value={fechaLimite} onChange={setFechaLimite} disabled={bloqueado} />
+    {fechaInvalida ? <Text accessibilityLiveRegion="polite" className="mb-3 text-[#8C2F28]">Elige una fecha límite válida.</Text> : null}
     <SelectorResponsableTarea key={`${tareaId}:${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}
       valor={responsable} onSeleccionar={setResponsable} disabled={bloqueado} />
     <SelectorEtiquetasTarea key={`${tareaId}:${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}

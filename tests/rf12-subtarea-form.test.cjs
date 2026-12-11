@@ -29,6 +29,10 @@ function harness() {
     '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => alive }) },
     './SelectorEtiquetasTarea': { SelectorEtiquetasTarea: 'SelectorEtiquetasTarea' },
     './SelectorResponsableTarea': { SelectorResponsableTarea: 'SelectorResponsableTarea' },
+    './FechaLimiteField': { FechaLimiteField: 'FechaLimiteField' }, './PickerModal': { PickerModal: 'PickerModal' },
+    './PrioridadBadge': { PrioridadBadge:'PrioridadBadge',PRIORIDAD_ORDEN:['BAJA','MEDIA','ALTA','URGENTE'] },
+    '../lib/fechaEntrada': load('lib/fechaEntrada.ts', { './fechas': { ...load('lib/fechas.ts', {}),
+      inicioDiaAIso: value => load('lib/fechas.ts', {}).inicioDiaAIso(value,'UTC') } }),
   }).CrearSubtareaForm;
   function all(x) { return !x || typeof x !== 'object' ? [] : [x, ...Object.values(x).flatMap(all)]; }
   const render = () => { i = 0; return C({ tareaId: 't1', proyectoId: 'p1', espacioId: 's1', disabled: false, onInicio: () => () => ended++, onAccesoPerdido: () => denied++, ...props }); };
@@ -78,4 +82,20 @@ test('subtarea nueva permite miembro del espacio y conserva su nombre; lo limpia
   assert.equal(h.field('SelectorResponsableTarea').props.valor.nombre,'Nombre elegido');
   h.field('Añadir subtarea').props.onPress(); assert.equal(h.sent[0].input.responsableId,'u2');
   h.options.onSuccess({},h.sent[0]); assert.equal(h.field('SelectorResponsableTarea').props.valor,null);
+});
+test('subtarea: prioridad y fecha opcionales, sin POST al elegir; serializa ISO solo al enviar', () => {
+  const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Paso');
+  h.field('PickerModal').props.onSeleccionar('ALTA'); h.field('FechaLimiteField').props.onChange('2026-12-31');
+  assert.equal(h.sent.length,0); h.field('Añadir subtarea').props.onPress();
+  assert.deepEqual(plain(h.sent[0].input), { titulo:'Paso', etiquetas:[],responsableId:null,prioridad:'ALTA',fechaLimite:'2026-12-31T00:00:00.000Z' });
+  h.options.onSuccess({},h.sent[0]); h.options.onSettled(null,null,h.sent[0]);
+  assert.equal(h.field('FechaLimiteField').props.value,''); assert.equal(h.field('PickerModal').props.valor,'MEDIA');
+});
+test('subtarea: fecha imposible bloquea envío; quitar omite fecha, bloqueo de lectura/pendiente propagado', () => {
+  const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Paso');
+  h.field('FechaLimiteField').props.onChange('2026-02-30'); assert.equal(h.field('Añadir subtarea').props.disabled,true);
+  h.field('Añadir subtarea').props.onPress(); assert.equal(h.sent.length,0);
+  h.field('FechaLimiteField').props.onChange(''); h.field('Añadir subtarea').props.onPress();
+  assert.equal('fechaLimite' in h.sent[0].input,false); assert.equal('prioridad' in h.sent[0].input,false);
+  h.props({ disabled:true }); assert.equal(h.field('FechaLimiteField').props.disabled,true);
 });
