@@ -132,6 +132,8 @@ function expoHarness({ os = 'android', go = false, project = '12345678-1234-1234
     getLastNotificationResponse: () => null, clearLastNotificationResponse: () => calls.push('clear'),
   };
   const api = load('src/push/expoPush.ts', {
+    // Expo58 añade esta señal nativa; StoreClient por sí solo no identifica Expo Go.
+    'expo': { isRunningInExpoGo: () => go },
     'expo-constants': { __esModule: true, default: { executionEnvironment: 'storeClient', expoVersion: go ? '58.0.0' : null, expoConfig: { extra: { eas: { projectId: project } } } } },
     'expo-device': { isDevice: true }, 'expo-notifications': notification, 'expo-secure-store': {}, 'react-native': { Platform: { OS: os } }, '../api/dispositivos': {}, '../api/client': {}, './PushController': {}, './payload': payload,
   }, { setTimeout, clearTimeout });
