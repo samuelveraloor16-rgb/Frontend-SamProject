@@ -45,9 +45,9 @@ implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
 | 26 | Completo técnico frontera cliente | Chat solo consulta; no revalidación del proveedor aquí. |
 | 27 | Parcial global | Historial de sesión existente; un test429 pendiente en archivo IA excluido. |
 | 28 | Parcial global | Mensajes de insuficiencia existentes; estimación pública/cobertura histórica no acreditada. |
-| 29 | Parcial AdminWeb | Login/JWT/lista filtrada ADMIN; restricción completa detalle/403 no certificada. Web pausada. |
+| 29 | Implementado técnico cliente, aceptación pendiente | AdminWeb `d9a6ab1`: login/JWT conservados, navegación/lista solo ADMIN y gate de detalle por rol vigente del espacio antes de consultar proyectos; miembro recibe aviso403 UI. No se afirma403 HTTP en lecturas compartidas con móvil. 15 pruebas focales cliente/SSR pasan, sin GUI ni PG nuevos en sesión cliente. Web OFF. [Evidencia AdminWeb](../../AdminWeb-SamProject/docs/RF29_RF31_SUPERVISION_2026-12-11.md). |
 | 30 | Pendiente AdminWeb | No hay gestión real miembros/roles en consola por espacio. Móvil no la sustituye. |
-| 31 | Parcial AdminWeb | Lista/progreso existentes; pendientes/vencidas/ritmo/coherencia completos no entregados. |
+| 31 | Supervisión cliente implementada, parcial global | AdminWeb `e3f1d4e`: proyectos paginados/archivados y métricas canónicas RF22 (progreso/pendientes/enCurso/hechas/trabajoPendiente/vencidas/total) con gráficos accesibles. Mismo endpoint móvil, sin sumas cliente; ritmo explícitamente no disponible por cobertura no acreditada y503 sin ceros. Igualdad real móvil/IA/web y QA interactiva pendientes; IA intacta. [Evidencia AdminWeb](../../AdminWeb-SamProject/docs/RF29_RF31_SUPERVISION_2026-12-11.md). |
 | 32 | Pendiente AdminWeb | Configuración/límites del asistente sin interfaz real por espacio acreditada. |
 | 33 | Pendiente AdminWeb | Sin descarga de reportes real por espacio; demos/operación global no cuentan. |
 | 34 | Pendiente AdminWeb | Sin lector real por espacio; historial móvil Fase3 no sustituye este RF. |
