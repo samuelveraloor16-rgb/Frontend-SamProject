@@ -19,6 +19,7 @@ export type RootStackParamList = {
   Principal: NavigatorScreenParams<PrincipalTabParamList> | undefined;
   /** Espacio de trabajo: proyectos, miembros e invitaciones. */
   Espacio: { espacioId: string };
+  MiembrosEspacio: { espacioId: string };
   /** Detalle de proyecto: progreso RF-11 + tareas en lista. */
   Proyecto: { proyectoId: string };
   /** Panel RF22: consulta dedicada, solo lectura. */

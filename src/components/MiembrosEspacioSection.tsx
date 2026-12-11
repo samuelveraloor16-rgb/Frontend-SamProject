@@ -8,7 +8,7 @@ import { cambiarRolMiembro, listarMiembrosEspacio, quitarMiembro, salirEspacio }
 import type { Espacio, MiembroEspacio, RolEspacio } from '../api/types';
 import type { RootStackParamList } from '../navigation/types';
 import { useSesionInvitaciones } from '../hooks/useInvitaciones';
-import { miembrosEspacioKey, mensajeMiembros, OperacionMiembro, refrescarTrasMiembro } from '../lib/miembrosEspacio';
+import { avisoAdministracion, miembrosEspacioKey, mensajeMiembros, OperacionMiembro, puedeCederAdministracion, refrescarTrasMiembro } from '../lib/miembrosEspacio';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { colors } from '../theme/colors';
 
@@ -17,9 +17,11 @@ type Accion = { tipo: 'rol'; miembro: MiembroEspacio; rol: RolEspacio }
 const roles: Record<RolEspacio, string> = { ADMINISTRADOR: 'Administrador', MIEMBRO: 'Miembro' };
 
 /** RF07 dentro del espacio; el formulario de invitación sigue siendo el existente. */
-export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar, onRevocarAdmin }: {
+export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar, onRevocarAdmin, totalAdministradores }: {
   espacioId: string; espacio: Espacio | null; esAdmin: boolean;
   onInvitar: () => void; onRevocarAdmin: () => void;
+  /** Total global autorizado; undefined no acredita otra administración. */
+  totalAdministradores?: number;
 }) {
   const [page, setPage] = useState(1);
   const [confirmacion, setConfirmacion] = useState<Accion | null>(null);
@@ -50,13 +52,18 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     return () => setConfirmacion(null);
   }, [client, espacioId, vigente, refetch, disponible]));
   const permitido = esAdmin && !query.isError && !query.isFetching && query.isSuccess;
-  const actual = useRef({ permitido, personal: espacio?.esPersonal, disponible: !!espacio });
-  useLayoutEffect(() => { actual.current = { permitido, personal: espacio?.esPersonal, disponible: !!espacio }; },
-    [permitido, espacio?.esPersonal, espacio]);
+  const puedeRetirarAdmin = puedeCederAdministracion(totalAdministradores) && !query.isFetching && !query.isError;
+  const actual = useRef({ permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol });
+  useLayoutEffect(() => { actual.current = { permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol }; },
+    [permitido, espacio, puedeRetirarAdmin]);
+  const requiereOtroAdmin = (accion: Accion) => accion.tipo === 'salir' ? actual.current.miRol === 'ADMINISTRADOR'
+    : accion.miembro.rol === 'ADMINISTRADOR' && (accion.tipo === 'quitar' || accion.rol === 'MIEMBRO');
   const abrir = (accion: Accion) => {
     if (!vigente() || !navigation.isFocused() || operation.getSnapshot().pendiente || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
     if (accion.tipo !== 'rol' && actual.current.personal) return;
+    if (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId) return;
+    if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     setConfirmacion(accion);
   };
   const confirmar = () => {
@@ -64,6 +71,8 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     if (!accion || !vigente() || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
     if (accion.tipo !== 'rol' && actual.current.personal) return;
+    if (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId) return;
+    if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     const vista = guarda.capturar();
     const salida = accion.tipo === 'salir' || (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId);
     void operation.ejecutar(
@@ -94,7 +103,6 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
   const data = !query.isError && vigente() ? query.data : undefined;
   const bloqueado = state.pendiente || query.isFetching;
   return <View className="mb-5 rounded-2xl border border-secondary bg-white px-4 py-4">
-    <Text accessibilityRole="header" style={{ fontFamily: 'Georgia' }} className="text-[18px] text-primary">Miembros</Text>
     {data && <Text className="mt-1 text-[13px] text-text">{data.meta.total} {data.meta.total === 1 ? 'miembro' : 'miembros'} en este espacio</Text>}
     {esAdmin && <Pressable accessibilityRole="button" accessibilityLabel="Invitar miembros por correo"
       disabled={!permitido || state.pendiente} onPress={() => { if (vigente() && navigation.isFocused() && actual.current.permitido && !operation.getSnapshot().pendiente) onInvitar(); }}
@@ -107,13 +115,23 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
       <Text className="text-[15px] font-semibold text-text">{miembro.nombre}{miembro.usuarioId === sello?.usuarioId ? ' (tú)' : ''}</Text>
       <Text selectable className="mt-1 text-[13px] text-text">{miembro.email}</Text>
       <Text className="mt-1 text-[13px] text-primary">{roles[miembro.rol]}</Text>
-      {esAdmin && <View className="mt-1 flex-row flex-wrap gap-x-4">
-        <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar rol de ${miembro.nombre}`} disabled={!permitido || bloqueado}
+      {esAdmin && <View className="mt-2 gap-y-2">
+        <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar rol de ${miembro.nombre}`}
+          style={{ opacity: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
+          accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
+          disabled={!permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
           onPress={() => abrir({ tipo: 'rol', miembro, rol: miembro.rol === 'MIEMBRO' ? 'ADMINISTRADOR' : 'MIEMBRO' })}
           className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">{miembro.rol === 'MIEMBRO' ? 'Hacer administrador' : 'Cambiar a miembro'}</Text></Pressable>
-        {!espacio?.esPersonal && <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar a ${miembro.nombre} del espacio`}
-          disabled={!permitido || bloqueado} onPress={() => abrir({ tipo: 'quitar', miembro })}
-          className="min-h-[48px] justify-center"><Text className="font-semibold text-[#8C2F28]">Eliminar del espacio</Text></Pressable>}
+        {miembro.usuarioId === sello?.usuarioId && miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin
+          && <Text accessibilityLiveRegion="polite" className="text-[13px] leading-5 text-text">{avisoAdministracion(totalAdministradores)}</Text>}
+        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && <Pressable
+          accessibilityRole="button" accessibilityLabel={`Eliminar miembro: ${miembro.nombre}`}
+          disabled={!permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
+          accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
+          onPress={() => abrir({ tipo: 'quitar', miembro })}
+          style={{ minHeight: 48, borderWidth: 1, borderColor: '#E5B8B3', backgroundColor: '#FAE8E6', borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }}>
+          <Text style={{ color: '#8C2F28', fontSize: 14, fontWeight: '600' }}>Eliminar miembro</Text>
+        </Pressable>}
       </View>}
     </View>)}
     {data && data.datos.length === 0 && <Text className="mt-3 text-text">No hay miembros en esta página.</Text>}
@@ -128,14 +146,19 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
         className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">Actualizar</Text></Pressable>
     </View>
     {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-2 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
-    {!!espacio && !espacio.esPersonal && <Pressable accessibilityRole="button" accessibilityLabel="Salir del espacio" disabled={bloqueado || query.isError}
+    {!!espacio && !espacio.esPersonal && <Pressable accessibilityRole="button" accessibilityLabel="Abandonar espacio"
+      style={{ opacity: bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
+      disabled={bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
+      accessibilityState={{ disabled: bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
       onPress={() => abrir({ tipo: 'salir' })} className="mt-2 min-h-[48px] justify-center border-t border-secondary">
-      <Text className="font-semibold text-[#8C2F28]">Salir del espacio</Text>
+      <Text className="font-semibold text-[#8C2F28]">Abandonar espacio</Text>
     </Pressable>}
+    {!!espacio && !espacio.esPersonal && espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin
+      && <Text accessibilityLiveRegion="polite" className="text-[13px] leading-5 text-text">{avisoAdministracion(totalAdministradores)}</Text>}
     {confirmacion && <Modal visible transparent animationType="fade" onRequestClose={() => { if (!state.pendiente) setConfirmacion(null); }}>
       <View className="flex-1 justify-center bg-black/40 px-5"><View accessibilityViewIsModal className="rounded-2xl bg-background p-5">
         <Text accessibilityRole="header" style={{ fontFamily: 'Georgia' }} className="text-[20px] text-primary">
-          {confirmacion.tipo === 'rol' ? 'Cambiar rol' : confirmacion.tipo === 'salir' ? 'Salir del espacio' : 'Eliminar miembro'}
+          {confirmacion.tipo === 'rol' ? 'Cambiar rol' : confirmacion.tipo === 'salir' ? 'Abandonar espacio' : 'Eliminar miembro'}
         </Text>
         <Text className="mt-3 text-[15px] leading-6 text-text">
           {confirmacion.tipo === 'rol' ? `${confirmacion.miembro.nombre} tendrá el rol ${roles[confirmacion.rol].toLowerCase()}.`

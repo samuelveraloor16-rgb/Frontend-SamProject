@@ -10,6 +10,7 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { NotificacionesScreen } from '../screens/NotificacionesScreen';
 import { BandejaTabScreen } from '../screens/BandejaTabScreen';
 import { EspacioScreen } from '../screens/EspacioScreen';
+import { MiembrosEspacioScreen } from '../screens/MiembrosEspacioScreen';
 import { ProyectoScreen } from '../screens/ProyectoScreen';
 import { ChatScreen } from '../screens/ChatScreen';
 import { PanelProyectoScreen } from '../screens/PanelProyectoScreen';
@@ -168,6 +169,7 @@ export function AppNavigator() {
             <Stack.Screen name="Invitaciones" component={InvitacionesScreen} />
             <Stack.Screen name="CambiarContrasena" component={CambiarContrasenaScreen} />
             <Stack.Screen name="Espacio" component={EspacioScreen} />
+            <Stack.Screen name="MiembrosEspacio" component={MiembrosEspacioScreen} />
             <Stack.Screen name="Proyecto" component={ProyectoScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} />
             <Stack.Screen name="PanelProyecto" component={PanelProyectoScreen} />

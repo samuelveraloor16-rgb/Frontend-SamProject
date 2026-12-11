@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -9,14 +9,13 @@ import {
   RefreshControl,
   Text,
   TextInput,
-  ToastAndroid,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { invitarMiembro, obtenerEspacio } from '../api/espacios';
+import { obtenerEspacio } from '../api/espacios';
 import { crearProyecto, listarProyectos } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
@@ -25,14 +24,10 @@ import type { RolEspacio } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { EmptyState } from '../components/EmptyState';
 import { ProgresoBar } from '../components/ProgresoBar';
-import { PickerModal } from '../components/PickerModal';
 import { NombreEspacioForm } from '../components/NombreEspacioForm';
 import { puedeRenombrarEspacio } from '../lib/espacios';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { useAuth } from '../auth/AuthContext';
-import { useOperacionInvitacion, useSesionInvitaciones } from '../hooks/useInvitaciones';
-import { refrescarTrasInvitacion } from '../lib/invitaciones';
-import { MiembrosEspacioSection } from '../components/MiembrosEspacioSection';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Espacio'>;
@@ -53,7 +48,6 @@ export function EspacioScreen() {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
   const [modalProyecto, setModalProyecto] = useState(false);
-  const [modalInvitar, setModalInvitar] = useState(false);
   const [editandoNombre, setEditandoNombre] = useState<string | null>(null);
   const [denegado, setDenegado] = useState<string | null>(null);
   const auth = useAuth();
@@ -166,10 +160,15 @@ export function EspacioScreen() {
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.primary} />
             </Pressable>
-            <MiembrosEspacioSection key={`${auth.usuario?.id}:${espacioId}`}
-              espacioId={espacioId} espacio={espacio} esAdmin={esAdmin}
-              onInvitar={() => setModalInvitar(true)}
-              onRevocarAdmin={() => setDenegado(espacioId)} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Abrir miembros del espacio"
+              onPress={() => navigation.navigate('MiembrosEspacio', { espacioId })}
+              className="mb-4 min-h-[56px] flex-row items-center gap-3 rounded-2xl border border-secondary bg-white px-4 py-3">
+              <Ionicons name="people-outline" size={22} color={colors.primary} />
+              <View className="flex-1"><Text className="text-[15px] font-semibold text-text">Miembros</Text>
+                {espacio && <Text className="text-[13px] text-text">{espacio.totalMiembros} {espacio.totalMiembros === 1 ? 'miembro' : 'miembros'}</Text>}
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+            </Pressable>
             <View className="mb-2 flex-row items-end justify-between">
               <Text className="text-[13px] font-semibold text-text opacity-70">Proyectos</Text>
               {!proyectosQuery.isLoading ? (
@@ -259,14 +258,6 @@ export function EspacioScreen() {
           navigation.navigate('Proyecto', { proyectoId });
         }}
       />
-      {modalInvitar && <InvitarModal
-        key={`${auth.usuario?.id}:${espacioId}`}
-        visible={modalInvitar}
-        permitido={esAdmin}
-        espacioId={espacioId}
-        espacioNombre={espacio?.nombre ?? ''}
-        onCerrar={() => setModalInvitar(false)}
-      />}
     </View>
   );
 }
@@ -360,134 +351,6 @@ function CrearProyectoModal({
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-/** Modal de invitación por correo (solo administradores, RF-06). */
-function InvitarModal({
-  visible,
-  espacioId,
-  espacioNombre,
-  onCerrar,
-  permitido,
-}: {
-  visible: boolean;
-  permitido: boolean;
-  espacioId: string;
-  espacioNombre: string;
-  onCerrar: () => void;
-}) {
-  const [email, setEmail] = useState('');
-  const [rol, setRol] = useState<RolEspacio>('MIEMBRO');
-  const [rolPicker, setRolPicker] = useState(false);
-  const { sello, vigente } = useSesionInvitaciones();
-  const client = useQueryClient();
-  const operation = useOperacionInvitacion(vigente);
-  const state = useSyncExternalStore(operation.subscribe, operation.getSnapshot);
-  const permisoActual = useRef(permitido);
-  useLayoutEffect(() => { permisoActual.current = permitido; }, [permitido]);
-  const cerrar = () => { operation.cancelar(); onCerrar(); };
-  const refrescar = async () => { if (sello) await refrescarTrasInvitacion(client, sello, vigente); };
-  const enviar = () => {
-    if (!emailValido || !permisoActual.current) return;
-    void operation.ejecutar(() => invitarMiembro(espacioId, { email: email.trim().toLowerCase(), rol }), async () => {
-      if (!vigente()) return;
-      setEmail(''); setRol('MIEMBRO'); setRolPicker(false);
-      if (Platform.OS === 'android') ToastAndroid.show('Invitación enviada correctamente', ToastAndroid.SHORT);
-      onCerrar();
-      await refrescar();
-    }, 'Invitación enviada correctamente', async () => {
-      await refrescar();
-      if (vigente()) await client.invalidateQueries({ queryKey: ['espacio', espacioId] });
-    }, true);
-  };
-  const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={cerrar}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        className="flex-1 justify-end bg-black/40"
-      >
-        <View className="rounded-t-3xl bg-background px-5 pb-10 pt-3">
-          <View className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-secondary" />
-          <Text style={{ fontFamily: 'Georgia' }} className="text-[18px] text-primary">
-            Invitar a {espacioNombre || 'este espacio'}
-          </Text>
-          <Text className="mt-1 text-[13px] leading-5 text-text opacity-80">
-            Escribe el correo de una cuenta ya registrada. La invitación aparecerá en su
-            cuenta durante siete días. No enviamos correos externos.
-          </Text>
-          <TextInput
-            accessibilityLabel="Correo del invitado"
-            editable={!state.pendiente}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            autoFocus
-            value={email}
-            onChangeText={(t) => {
-              setEmail(t);
-              operation.limpiarMensaje();
-            }}
-            placeholder="correo@ejemplo.com"
-            placeholderTextColor="#8A968E"
-            className="mt-4 min-h-[48px] rounded-xl border border-secondary bg-white px-4 text-[15px] text-text"
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Rol de la invitación: ${ROL_LABEL[rol]}`}
-            disabled={state.pendiente}
-            onPress={() => setRolPicker(true)}
-            className="mt-3 flex-row items-center justify-between rounded-xl border border-secondary bg-white px-4 py-3 active:bg-secondary"
-          >
-            <View>
-              <Text className="text-[11px] text-text opacity-60">Rol</Text>
-              <Text className="text-[15px] font-semibold text-text">{ROL_LABEL[rol]}</Text>
-            </View>
-            <Ionicons name="chevron-down" size={18} color={colors.primary} />
-          </Pressable>
-
-          {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
-          {!permitido && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] text-text">No puedes enviar mientras se comprueba tu rol o si ya no eres administrador. Puedes conservar los datos o cerrar.</Text>}
-
-          <View className="mt-4 flex-row gap-3">
-            <Pressable
-              accessibilityRole="button"
-              onPress={cerrar}
-              className="flex-1 items-center rounded-xl border border-secondary py-3 active:bg-secondary"
-            >
-              <Text className="text-[15px] font-semibold text-text">Cerrar</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Enviar invitación"
-              disabled={!emailValido || state.pendiente || !permitido}
-              onPress={enviar}
-              className={`flex-1 items-center rounded-xl py-3 ${!emailValido || state.pendiente || !permitido ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
-            >
-              {state.pendiente ? (
-                <ActivityIndicator color="#F7F8F5" />
-              ) : (
-                <Text className="text-[15px] font-semibold text-[#F7F8F5]">Enviar</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-      <PickerModal<RolEspacio>
-        visible={rolPicker}
-        titulo="Rol en el espacio"
-        opciones={[
-          { valor: 'MIEMBRO', etiqueta: 'Miembro', detalle: 'Ve y trabaja en proyectos y tareas' },
-          { valor: 'ADMINISTRADOR', etiqueta: 'Administrador', detalle: 'Invita, quita miembros y elimina proyectos' },
-        ]}
-        valor={rol}
-        onSeleccionar={(v) => { setRol(v ?? 'MIEMBRO'); operation.limpiarMensaje(); }}
-        onCerrar={() => setRolPicker(false)}
-        mostrarLimpiar={false}
-      />
     </Modal>
   );
 }

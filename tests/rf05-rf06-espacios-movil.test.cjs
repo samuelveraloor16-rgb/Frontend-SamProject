@@ -288,14 +288,14 @@ test('Home con personal y equipo existentes ofrece Crear espacio; carga más sol
 
 function screenHarness() {
   const state = hooks();
+  const navigated = [];
   let directCalls = 0, refreshed = 0;
   const query = { data: espacio(), isSuccess: true, isFetchedAfterMount: true, isFetching: false,
     refetch: async () => { refreshed++; return { isSuccess: !query.isError }; } };
   const Screen = load('screens/EspacioScreen.tsx', {
-    '../components/MiembrosEspacioSection': { MiembrosEspacioSection: 'MiembrosEspacioSection' },
     react: state.react, 'react/jsx-runtime': jsx, 'react-native': native,
     '@expo/vector-icons': { Ionicons: 'Ionicons' },
-    '@react-navigation/native': { useRoute: () => ({ params: { espacioId: 'personal' } }), useNavigation: () => ({}) },
+    '@react-navigation/native': { useRoute: () => ({ params: { espacioId: 'personal' } }), useNavigation: () => ({ navigate: (...args) => navigated.push(plain(args)) }) },
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }), useQuery: options => {
       if (options.queryKey[0] === 'espacio') {
         assert.equal(options.refetchOnMount, 'always');
@@ -316,8 +316,17 @@ function screenHarness() {
     '../hooks/useInvitaciones': {}, '../lib/invitaciones': {},
   }).EspacioScreen;
   const render = () => { state.begin(); return Screen(); };
-  return { render, query, get directCalls() { return directCalls; }, get refreshed() { return refreshed; } };
+  return { render, query, navigated, get directCalls() { return directCalls; }, get refreshed() { return refreshed; } };
 }
+
+test('EspacioScreen ofrece solo entrada Miembros con total conocido y navega al directorio dedicado', () => {
+  const h = screenHarness(); const tree = h.render();
+  const entry = button(tree, 'Abrir miembros del espacio'); assert.ok(entry);
+  assert.equal(nodes(tree).some(n => n.type === 'MiembrosEspacioSection'), false);
+  assert.equal(button(tree, 'Invitar miembros por correo'), undefined);
+  assert.ok(nodes(entry).some(n => n.type === 'Text' && Array.isArray(n.props.children) && n.props.children[0] === 1));
+  entry.props.onPress(); assert.deepEqual(h.navigated, [['MiembrosEspacio', { espacioId: 'personal' }]]);
+});
 
 test('EspacioScreen no ofrece editar con rol cacheado/no acreditado, MIEMBRO, carga o error', () => {
   const h = screenHarness();

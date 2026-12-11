@@ -5,6 +5,17 @@ import type { SelloSesion } from '../auth/SessionController';
 export const miembrosEspacioKey = (id: string, s: SelloSesion) =>
   ['miembros-espacio', id, s.usuarioId, s.generation, s.tokenVersion] as const;
 
+/** Solo recibe un total global acreditado por Backend, nunca cuenta páginas. */
+export function puedeCederAdministracion(totalAdministradores?: number): boolean {
+  return Number.isSafeInteger(totalAdministradores) && (totalAdministradores ?? 0) >= 2;
+}
+
+export function avisoAdministracion(totalAdministradores?: number): string {
+  return totalAdministradores === 1
+    ? 'Eres el único administrador. Primero asigna el rol de administrador a otra persona antes de cambiar tu rol o abandonar el espacio.'
+    : 'No se ha podido confirmar el total de administradores. Actualiza los miembros antes de cambiar o retirar un administrador. El servidor siempre protege al último administrador.';
+}
+
 export function mensajeMiembros(error: unknown): string {
   const status = error instanceof ApiRequestError ? error.statusCode : 0;
   if (status === 401) return 'Tu sesión terminó. Inicia sesión de nuevo.';

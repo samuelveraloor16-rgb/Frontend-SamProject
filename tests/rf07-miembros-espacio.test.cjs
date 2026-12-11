@@ -31,7 +31,7 @@ function nodes(tree) {
 }
 const button = (tree, label) => nodes(tree).find(n => n.type === 'Pressable' && n.props.accessibilityLabel === label);
 const text = tree => nodes(tree).filter(n => n.type === 'Text').map(n => JSON.stringify(n.props.children)).join(' ');
-function harness({ admin = true, personal = false, self = false, request = async () => ({}), status = 0 } = {}) {
+function harness({ admin = true, personal = false, self = false, adminCount = 2, request = async () => ({}), status = 0 } = {}) {
   let cursor = 0, current = true, focused = true, generation = 1, queryOptions;
   const values = [], calls = [], nav = [], invalidations = [];
   const refetch = async () => { calls.push(['refetch']); return {}; };
@@ -48,7 +48,8 @@ function harness({ admin = true, personal = false, self = false, request = async
     useLayoutEffect(fn) { fn(); },
     useSyncExternalStore(_subscribe, snapshot) { return snapshot(); },
   };
-  const props = { espacioId: 'equipo', espacio: { id: 'equipo', esPersonal: personal }, esAdmin: admin,
+  const props = { espacioId: 'equipo', espacio: { id: 'equipo', esPersonal: personal, miRol: admin ? 'ADMINISTRADOR' : 'MIEMBRO' }, esAdmin: admin,
+    totalAdministradores: adminCount === null ? undefined : adminCount,
     onInvitar: () => calls.push(['invitar']), onRevocarAdmin: () => { props.esAdmin = false; calls.push(['revocar']); } };
   const Component = load('components/MiembrosEspacioSection.tsx', {
     react, 'react/jsx-runtime': jsx, 'react-native': native,
@@ -86,7 +87,7 @@ test('directorio nombre/correo/rol para miembro, sin controles admin; permite sa
   assert.match(text(tree), /Persona QA/); assert.match(text(tree), /qa@example.invalid/); assert.match(text(tree), /Miembro/);
   assert.equal(button(tree, 'Cambiar rol de Persona QA'), undefined);
   assert.equal(button(tree, 'Invitar miembros por correo'), undefined);
-  assert.ok(button(tree, 'Salir del espacio'));
+  assert.ok(button(tree, 'Abandonar espacio'));
 });
 test('paginación manual muestra total backend, no convierte primera página en total', () => {
   const h = harness(); let tree = h.render();
@@ -140,7 +141,7 @@ test('autodegradación revoca controles admin y refresca detalle/espacios/direct
 });
 for (const tipo of ['quitar', 'salir']) {
   test(`${tipo}: cancelación cero requests, aceptación DELETE y refresco/navegación apropiados`, async () => {
-    const h = harness(); const label = tipo === 'quitar' ? 'Eliminar a Persona QA del espacio' : 'Salir del espacio';
+    const h = harness(); const label = tipo === 'quitar' ? 'Eliminar miembro: Persona QA' : 'Abandonar espacio';
     button(h.render(), label).props.onPress(); button(h.render(), 'Cancelar gestión de miembro').props.onPress();
     assert.equal(h.calls.length, 0);
     button(h.render(), label).props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
@@ -152,13 +153,14 @@ for (const tipo of ['quitar', 'salir']) {
     } else { assert.equal(h.nav.length, 0); assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === 'espacios')); }
   });
 }
-test('autobaja por ruta admin también sale al Inicio', async () => {
-  const h = harness({ self: true }); button(h.render(), 'Eliminar a Persona QA del espacio').props.onPress();
-  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush(); assert.equal(h.nav.length, 1);
+test('fila propia no ofrece autoeliminar; abandono es acción separada', () => {
+  const h = harness({ self: true });
+  assert.equal(button(h.render(), 'Eliminar miembro: Persona QA'), undefined);
+  assert.ok(button(h.render(), 'Abandonar espacio'));
 });
 test('personal: sin salir/quitar, rol se mantiene sujeto al backend', () => {
   const h = harness({ personal: true }); const tree = h.render();
-  assert.equal(button(tree, 'Salir del espacio'), undefined); assert.equal(button(tree, 'Eliminar a Persona QA del espacio'), undefined);
+  assert.equal(button(tree, 'Abandonar espacio'), undefined); assert.equal(button(tree, 'Eliminar miembro: Persona QA'), undefined);
   assert.ok(button(tree, 'Cambiar rol de Persona QA'));
 });
 test('permiso revocado mientras confirmación abierta bloquea handler antiguo', async () => {
@@ -174,14 +176,14 @@ test('403 backend revoca admin, actualiza caché y no publica detalles técnicos
 for (const fail of [false, true]) {
   test(`logout/nueva generación durante ${fail ? 'error' : 'éxito'} no navega, invalida ni revoca nueva cuenta`, async () => {
     const wait = deferred(); const h = harness({ request: () => wait.promise });
-    button(h.render(), 'Salir del espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+    button(h.render(), 'Abandonar espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
     h.expire(); if (fail) wait.reject(new ApiRequestError(403)); else wait.resolve(); await flush();
     assert.equal(h.nav.length, 0); assert.equal(h.invalidations.length, 0); assert.equal(h.props.esAdmin, true);
   });
 }
 test('desenfoque conserva invalidación misma sesión, no navega ni anuncia resultado tardío', async () => {
   const wait = deferred(); const h = harness({ request: () => wait.promise });
-  button(h.render(), 'Salir del espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+  button(h.render(), 'Abandonar espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
   h.blur(); wait.resolve(); await flush(); assert.equal(h.nav.length, 0); assert.ok(h.invalidations.length > 0);
   assert.doesNotMatch(text(h.render()), /Has salido/);
 });
@@ -203,21 +205,21 @@ test('cambio de cuenta durante cancelQueries evita cualquier invalidación/elimi
   current = false; wait.resolve(); await job; assert.deepEqual(calls, []);
 });
 test('integración conserva InvitarModal previo y toast/cierre, no añade membresía de proyecto', () => {
-  const src = fs.readFileSync('src/screens/EspacioScreen.tsx', 'utf8');
+  const src = fs.readFileSync('src/screens/MiembrosEspacioScreen.tsx', 'utf8');
   assert.match(src, /<MiembrosEspacioSection/); assert.match(src, /onInvitar=\{\(\) => setModalInvitar\(true\)\}/);
-  assert.match(src, /ToastAndroid.show\('Invitación enviada correctamente'/);
+  assert.match(fs.readFileSync('src/components/InvitarMiembroModal.tsx', 'utf8'), /ToastAndroid.show\('Invitación enviada correctamente'/);
   assert.doesNotMatch(fs.readFileSync('src/components/MiembrosEspacioSection.tsx', 'utf8'), /crearProyecto|asignar|\/proyectos\//);
 });
 for (const tipo of ['quitar', 'salir']) test(`409 al ${tipo}: no navega ni purga como si la baja hubiera ocurrido`, async () => {
-  const h = harness({ self: true, request: async () => { throw new ApiRequestError(409); } });
-  button(h.render(), tipo === 'quitar' ? 'Eliminar a Persona QA del espacio' : 'Salir del espacio').props.onPress();
+  const h = harness({ self: tipo === 'salir', request: async () => { throw new ApiRequestError(409); } });
+  button(h.render(), tipo === 'quitar' ? 'Eliminar miembro: Persona QA' : 'Abandonar espacio').props.onPress();
   button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
   assert.match(text(h.render()), /Debe quedar al menos un administrador/);
   assert.equal(h.nav.length, 0); assert.equal(h.invalidations.some(([action]) => action === 'remove'), false);
   assert.equal(h.calls.length, 1);
 });
 test('confirmación capturada antes de logout no manda ninguna solicitud después', async () => {
-  const h = harness(); button(h.render(), 'Salir del espacio').props.onPress();
+  const h = harness(); button(h.render(), 'Abandonar espacio').props.onPress();
   const old = button(h.render(), 'Confirmar gestión de miembro'); h.expire(); old.props.onPress(); await flush();
   assert.equal(h.calls.length, 0); assert.equal(h.nav.length, 0);
 });
@@ -232,4 +234,71 @@ test('salida restablece lista activa de Inicio y vuelve a consultar datos del se
   await logic.refrescarTrasMiembro(c, 'equipo', () => true, true);
   assert.equal(reads, 2); assert.equal(observer.getCurrentResult().data.meta.total, 0);
   unsubscribe(); c.clear();
+});
+test('único administrador: Cambiar a miembro sigue visible pero deshabilitado; no llama API ni con handler forzado', () => {
+  const h = harness({ self: true, adminCount: 1 }); const tree = h.render();
+  const role = button(tree, 'Cambiar rol de Persona QA'), leave = button(tree, 'Abandonar espacio');
+  assert.equal(role.props.disabled, true); assert.equal(leave.props.disabled, true);
+  assert.match(text(tree), /Primero asigna el rol de administrador a otra persona/);
+  role.props.onPress(); leave.props.onPress(); assert.equal(button(h.render(), 'Confirmar gestión de miembro'), undefined);
+  assert.equal(h.calls.length, 0);
+});
+test('página parcial con un administrador no acredita total; ausencia de conteo bloquea sin inferir', () => {
+  const h = harness({ self: true, adminCount: null }); const tree = h.render();
+  assert.equal(h.options().queryKey.at(-1), 1); // Fixture meta.total21/2páginas, no se inspecciona para contar ADMIN.
+  assert.equal(button(tree, 'Cambiar rol de Persona QA').props.disabled, true);
+  assert.match(text(tree), /No se ha podido confirmar el total de administradores/);
+  button(tree, 'Cambiar rol de Persona QA').props.onPress(); assert.equal(h.calls.length, 0);
+});
+test('conteo global2 permite autodegradar aunque sólo se vea un administrador en esta página', async () => {
+  const h = harness({ self: true, adminCount: 2 }); const tree = h.render();
+  assert.equal(button(tree, 'Cambiar rol de Persona QA').props.disabled, false);
+  button(tree, 'Cambiar rol de Persona QA').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.deepEqual(h.calls[0], ['cambiarRolMiembro', 'equipo', 'yo', 'MIEMBRO']); assert.equal(h.props.esAdmin, false);
+});
+test('conteo cae a1 con confirmación abierta: handler capturado ya no manda PATCH', () => {
+  const h = harness({ self: true, adminCount: 2 }); button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  const old = button(h.render(), 'Confirmar gestión de miembro'); h.props.totalAdministradores = 1; h.render(); old.props.onPress();
+  assert.equal(h.calls.length, 0);
+});
+test('Eliminar miembro es visible sólo para admin sobre otro miembro de equipo, con nombre en confirmación', () => {
+  const h = harness(); const del = button(h.render(), 'Eliminar miembro: Persona QA');
+  assert.ok(del); assert.equal(del.props.disabled, false); assert.equal(del.props.style.minHeight, 48);
+  assert.match(text(del), /Eliminar miembro/); del.props.onPress(); assert.match(text(h.render()), /Persona QA perderá el acceso/);
+  for (const opts of [{ admin: false }, { self: true }, { personal: true }]) {
+    assert.equal(button(harness(opts).render(), 'Eliminar miembro: Persona QA'), undefined);
+  }
+});
+test('totales inválidos nunca se usan como permiso de retirar administración', () => {
+  for (const value of [undefined, NaN, Infinity, -1, 0, 1, 1.5, '2']) assert.equal(logic.puedeCederAdministracion(value), false);
+  assert.equal(logic.puedeCederAdministracion(2), true);
+});
+function directoryScreenFixture(request = async () => ({ id: 'equipo', nombre: 'Equipo QA', miRol: 'ADMINISTRADOR' })) {
+  let cursor = 0, current = true, options; const values = [];
+  const react = { useCallback: f => f, useState(initial) { const i = cursor++; if (!(i in values)) values[i] = initial; return [values[i], value => { values[i] = value; }]; } };
+  const Component = load('screens/MiembrosEspacioScreen.tsx', {
+    react, 'react/jsx-runtime': jsx, 'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
+    '@react-navigation/native': { useRoute: () => ({ params: { espacioId: 'equipo' } }), useFocusEffect() {} },
+    '@tanstack/react-query': { useQuery: x => { options = x; return { data: { id: 'equipo', nombre: 'Equipo QA', miRol: 'ADMINISTRADOR' },
+      isSuccess: true, isFetchedAfterMount: true, refetch: async () => ({ isSuccess: true }) }; } },
+    '../api/espacios': { obtenerEspacio: request }, '../components/ScreenHeader': { ScreenHeader: 'ScreenHeader' },
+    '../components/MiembrosEspacioSection': { MiembrosEspacioSection: 'MiembrosEspacioSection' },
+    '../components/InvitarMiembroModal': { InvitarModal: 'InvitarModal' },
+    '../hooks/useInvitaciones': { useSesionInvitaciones: () => ({ sello, vigente: () => current }) },
+    '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => current }) },
+    '../lib/miembrosEspacio': logic, '../theme/colors': { colors: { primary: '#245B4A' } },
+  }).MiembrosEspacioScreen;
+  return { render: () => { cursor = 0; return Component(); }, options: () => options, expire: () => { current = false; } };
+}
+test('pantalla dedicada registrada, encabezado Volver y directorio key aislada por sesión', () => {
+  const f = directoryScreenFixture(); const tree = f.render();
+  const header = nodes(tree).find(n => n.type === 'ScreenHeader'); assert.equal(header.props.titulo, 'Miembros'); assert.notEqual(header.props.sinAtras, true);
+  assert.ok(nodes(tree).some(n => n.type === 'MiembrosEspacioSection'));
+  assert.match(fs.readFileSync('src/navigation/AppNavigator.tsx', 'utf8'), /name="MiembrosEspacio" component=\{MiembrosEspacioScreen\}/);
+  assert.doesNotMatch(fs.readFileSync('src/screens/EspacioScreen.tsx', 'utf8'), /MiembrosEspacioSection|listarMiembrosEspacio|InvitarModal/);
+});
+test('pantalla dedicada no entrega detalle tardío de una cuenta/generación anterior', async () => {
+  const wait = deferred(), f = directoryScreenFixture(() => wait.promise); f.render();
+  const pending = f.options().queryFn(); f.expire(); wait.resolve({ id: 'equipo' }); await assert.rejects(pending, /Sesión no vigente/);
+  const tree = f.render(); assert.equal(nodes(tree).some(n => n.type === 'MiembrosEspacioSection'), false);
 });
