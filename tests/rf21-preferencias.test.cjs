@@ -181,6 +181,8 @@ test('render de Perfil: avisos internos siempre activos, sin controles ni canale
   assert.ok(textos.length >= 3, 'faltan los textos explicativos');
   assert.match(textos.join(' '), /bandeja/);
   assert.match(textos[0], /^Notificaciones$/);
-  // No se anuncian canales que todavía no existen ni se confunde el permiso del sistema.
-  assert.doesNotMatch(textos.join(' '), /por vencer|vencida|correo|push|dispositivo|permiso|activar avisos/i);
+  // Recordatorios internos operativos; externos explícitamente no disponibles y sin permiso SO.
+  assert.match(textos.join(' '), /por vencer y vencidas/);
+  assert.match(textos.join(' '), /teléfono y por correo todavía no están disponibles/);
+  assert.doesNotMatch(textos.join(' '), /permiso|activar avisos/i);
 });
