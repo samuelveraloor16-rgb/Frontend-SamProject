@@ -24,6 +24,9 @@ export type RolEspacio = 'ADMINISTRADOR' | 'MIEMBRO';
 /** Directorio RF07: membresías actuales, no invitaciones ni miembros de proyecto. */
 export type MiembroEspacio = { usuarioId: string; nombre: string; email: string; rol: RolEspacio };
 
+/** Conteo global del espacio autorizado, no de la página visible (Backend6851a0e). */
+export type DirectorioMiembrosEspacio = Paginated<MiembroEspacio, { totalAdministradores: number }>;
+
 /** Identidad mínima RF-19: directorio, autor y menciones, sin datos de contacto. */
 export type MiembroMencionable = { id: string; nombre: string };
 

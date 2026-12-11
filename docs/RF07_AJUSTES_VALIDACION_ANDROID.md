@@ -44,25 +44,28 @@ ADMIN sobre otro miembro de equipo. **No se atribuye el caso físico concreto a
 una causa no observada**: no se usó su cuenta/dispositivo, por lo que no se puede
 afirmar si fue permiso, contexto personal, paginación, scroll o renderizado.
 
-## Coordinación de conteo — pendiente de Backend/orquestador
+## Coordinación de conteo — resuelta tras Backend6851a0e
 
-Backend `f7b8292` confirma en `docs/MIEMBROS_ESPACIO_RF07.md` que el contrato
-desplegado carece de un total global de administradores. `meta.total` es total de
-miembros. No se cuenta una página parcial ni se recorren todas para inventarlo.
+La ausencia del campo en `f7b8292` fue un bloqueo histórico de `262fe80`, ya
+resuelto. Backend `6851a0e`, desplegado en worker2980, añade el dato autorizado
+**`meta.totalAdministradores: entero >=0`** al GET existente: todo el espacio,
+mismo snapshot SQL que autorización/datos/totales, también en páginas vacías.
+No cambia rutas ni permisos; `meta.total` sigue siendo el total de miembros.
 
-Solicitud exacta: **`meta.totalAdministradores: entero >=0`**, calculado por
-Backend antes de paginar y en la misma transacción/lock autorizado del directorio,
-también en páginas vacías. Requiere aprobación e implementación Backend; no se
-añadió un campo de API ficticio ni un endpoint desde el cliente.
-
-El componente tiene una entrada interna opcional para ese total acreditado. Con1
-mantiene «Cambiar a miembro» visible pero bloqueado y explica que primero hay que
-asignar otro administrador; con2 permite y conserva409 concurrente del servidor.
-Con total desconocido falla cerrado para retirar administración/abandono ADMIN,
-sin solicitar mutación ni deducir el conteo de una página. **La pantalla actual no
-puede habilitar esa autodegradación hasta conectar el dato confirmado de Backend.**
+Frontend tipa ese DTO y conecta directamente el metadato de la consulta del
+directorio a la guarda existente; se retira la entrada interna sin conexión.
+Con1 mantiene «Cambiar a miembro» visible pero bloqueado y explica primero asignar
+otro administrador; con2 o más habilita autodegradación y abandono ADMIN, sin
+contar filas ni páginas. Un409 por carrera sigue siendo autoridad del servidor:
+mensaje y refresco, sin reintento ni baja simulada. Con dato desconocido/inválido,
+error o lectura en curso, la guarda falla cerrada y no solicita la mutación.
 Invitar, promover miembros ordinarios, eliminar otros miembros ordinarios y
 abandono MIEMBRO no dependen de ese conteo. Backend sigue siendo la autoridad.
+
+Integración del metadato:13 pruebas seleccionadas PASS (3 nuevas de DTO/página
+vacía/lectura en curso y10 regresiones directamente afectadas). Typecheck y lint
+de los tres TS productivos cambiados PASS. No se repitieron las55 pruebas previas,
+ni QA/SQL Backend. Solo queda aceptación física del usuario para este ajuste.
 
 ## Evidencia y límites
 

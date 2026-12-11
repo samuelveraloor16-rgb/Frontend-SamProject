@@ -5,7 +5,7 @@ import type {
   BandejaResponse,
   Espacio,
   InvitacionCreada,
-  MiembroEspacio,
+  DirectorioMiembrosEspacio,
   Paginated,
   RolEspacio,
   TareaFiltros,
@@ -26,7 +26,7 @@ export function obtenerEspacio(id: string): Promise<Espacio> {
 }
 
 /** Contrato vigente: Backend-SamProject/docs/MIEMBROS_ESPACIO_RF07.md. */
-export function listarMiembrosEspacio(id: string, page = 1, signal?: AbortSignal): Promise<Paginated<MiembroEspacio>> {
+export function listarMiembrosEspacio(id: string, page = 1, signal?: AbortSignal): Promise<DirectorioMiembrosEspacio> {
   return request(`/espacios/${encodeURIComponent(id)}/miembros?page=${page}&pageSize=20`, { signal });
 }
 

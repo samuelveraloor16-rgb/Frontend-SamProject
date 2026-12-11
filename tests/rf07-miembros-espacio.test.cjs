@@ -35,7 +35,8 @@ function harness({ admin = true, personal = false, self = false, adminCount = 2,
   let cursor = 0, current = true, focused = true, generation = 1, queryOptions;
   const values = [], calls = [], nav = [], invalidations = [];
   const refetch = async () => { calls.push(['refetch']); return {}; };
-  const query = { isSuccess: true, isError: !!status, error: new ApiRequestError(status), isFetching: false, isPending: false, refetch };
+  const query = { isSuccess: true, isError: !!status, error: new ApiRequestError(status), isFetching: false, isPending: false, refetch,
+    totalAdministradores: adminCount === null ? undefined : adminCount };
   const client = { cancelQueries: async ({ queryKey }) => invalidations.push(['cancel', plain(queryKey)]),
     invalidateQueries: async ({ queryKey }) => invalidations.push(['invalidate', plain(queryKey)]),
     removeQueries: ({ queryKey }) => invalidations.push(['remove', plain(queryKey)]),
@@ -49,13 +50,14 @@ function harness({ admin = true, personal = false, self = false, adminCount = 2,
     useSyncExternalStore(_subscribe, snapshot) { return snapshot(); },
   };
   const props = { espacioId: 'equipo', espacio: { id: 'equipo', esPersonal: personal, miRol: admin ? 'ADMINISTRADOR' : 'MIEMBRO' }, esAdmin: admin,
-    totalAdministradores: adminCount === null ? undefined : adminCount,
     onInvitar: () => calls.push(['invitar']), onRevocarAdmin: () => { props.esAdmin = false; calls.push(['revocar']); } };
   const Component = load('components/MiembrosEspacioSection.tsx', {
     react, 'react/jsx-runtime': jsx, 'react-native': native,
     '@react-navigation/native': { useNavigation: () => ({ isFocused: () => focused, reset: x => nav.push(plain(x)) }), useFocusEffect() {} },
     '@tanstack/react-query': { useQueryClient: () => client, useQuery: options => {
-      queryOptions = options; return { ...query, data: page(options.queryKey.at(-1), [{ ...miembro, ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]) };
+      queryOptions = options; const data = page(options.queryKey.at(-1), query.empty ? [] : [{ ...miembro, ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]);
+      data.meta.totalAdministradores = query.totalAdministradores;
+      return { ...query, data };
     } },
     '../api/client': { ApiRequestError },
     '../api/espacios': Object.fromEntries(['listarMiembrosEspacio', 'cambiarRolMiembro', 'quitarMiembro', 'salirEspacio'].map(name => [name, (...args) => { calls.push([name, ...args]); return request(); }])),
@@ -258,7 +260,7 @@ test('conteo global2 permite autodegradar aunque sólo se vea un administrador e
 });
 test('conteo cae a1 con confirmación abierta: handler capturado ya no manda PATCH', () => {
   const h = harness({ self: true, adminCount: 2 }); button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
-  const old = button(h.render(), 'Confirmar gestión de miembro'); h.props.totalAdministradores = 1; h.render(); old.props.onPress();
+  const old = button(h.render(), 'Confirmar gestión de miembro'); h.query.totalAdministradores = 1; h.render(); old.props.onPress();
   assert.equal(h.calls.length, 0);
 });
 test('Eliminar miembro es visible sólo para admin sobre otro miembro de equipo, con nombre en confirmación', () => {
@@ -301,4 +303,27 @@ test('pantalla dedicada no entrega detalle tardío de una cuenta/generación ant
   const wait = deferred(), f = directoryScreenFixture(() => wait.promise); f.render();
   const pending = f.options().queryFn(); f.expire(); wait.resolve({ id: 'equipo' }); await assert.rejects(pending, /Sesión no vigente/);
   const tree = f.render(); assert.equal(nodes(tree).some(n => n.type === 'MiembrosEspacioSection'), false);
+});
+test('DTO global conserva totalAdministradores en página parcial y vacía sin contar filas', async () => {
+  let empty = false;
+  const api = load('api/espacios.ts', { './client': { request: async () => ({
+    datos: empty ? [] : [{ ...miembro, rol: 'ADMINISTRADOR' }],
+    meta: { pagina: empty ? 99 : 1, tamanoPagina: 20, total: 21, totalPaginas: 2, totalAdministradores: 2 },
+  }) } });
+  const first = await api.listarMiembrosEspacio('equipo');
+  assert.equal(first.datos.length, 1); assert.equal(first.meta.totalAdministradores, 2);
+  empty = true; const last = await api.listarMiembrosEspacio('equipo', 99);
+  assert.equal(last.datos.length, 0); assert.equal(last.meta.totalAdministradores, 2);
+});
+test('página vacía con meta global2 permite abandono ADMIN y vuelve al Inicio', async () => {
+  const h = harness({ self: true, adminCount: 2 }); h.query.empty = true;
+  const tree = h.render(); assert.equal(button(tree, 'Abandonar espacio').props.disabled, false);
+  button(tree, 'Abandonar espacio').props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.equal(h.calls[0][0], 'salirEspacio'); assert.equal(h.nav[0].routes[0].name, 'Principal');
+});
+test('refetch del directorio no usa meta global2 cacheada para retirar administración', () => {
+  const h = harness({ self: true, adminCount: 2 }); h.query.isFetching = true;
+  const tree = h.render(); assert.equal(button(tree, 'Cambiar rol de Persona QA').props.disabled, true);
+  assert.equal(button(tree, 'Abandonar espacio').props.disabled, true);
+  button(tree, 'Cambiar rol de Persona QA').props.onPress(); button(tree, 'Abandonar espacio').props.onPress(); assert.equal(h.calls.length, 0);
 });

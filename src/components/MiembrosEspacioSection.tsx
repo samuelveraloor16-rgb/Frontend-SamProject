@@ -17,11 +17,9 @@ type Accion = { tipo: 'rol'; miembro: MiembroEspacio; rol: RolEspacio }
 const roles: Record<RolEspacio, string> = { ADMINISTRADOR: 'Administrador', MIEMBRO: 'Miembro' };
 
 /** RF07 dentro del espacio; el formulario de invitación sigue siendo el existente. */
-export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar, onRevocarAdmin, totalAdministradores }: {
+export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar, onRevocarAdmin }: {
   espacioId: string; espacio: Espacio | null; esAdmin: boolean;
   onInvitar: () => void; onRevocarAdmin: () => void;
-  /** Total global autorizado; undefined no acredita otra administración. */
-  totalAdministradores?: number;
 }) {
   const [page, setPage] = useState(1);
   const [confirmacion, setConfirmacion] = useState<Accion | null>(null);
@@ -52,6 +50,10 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     return () => setConfirmacion(null);
   }, [client, espacioId, vigente, refetch, disponible]));
   const permitido = esAdmin && !query.isError && !query.isFetching && query.isSuccess;
+  // Mismo snapshot autorizado que el directorio, incluso en páginas vacías.
+  // Si el dato falta o la lectura no está confirmada, la guarda falla cerrada.
+  const totalAdministradores = query.isSuccess && !query.isError && !query.isFetching && vigente()
+    ? query.data?.meta.totalAdministradores : undefined;
   const puedeRetirarAdmin = puedeCederAdministracion(totalAdministradores) && !query.isFetching && !query.isError;
   const actual = useRef({ permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol });
   useLayoutEffect(() => { actual.current = { permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol }; },
