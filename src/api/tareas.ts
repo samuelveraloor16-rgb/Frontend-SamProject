@@ -43,6 +43,8 @@ export type CrearSubtareaInput = {
   prioridad?: PrioridadTarea;
   fechaLimite?: string;
   responsableId?: string | null;
+  /** IDs del mismo espacio; máximo 20. El servidor valida y deduplica. */
+  etiquetas?: string[];
 };
 
 /** POST /tareas/:id/subtareas — un solo nivel de anidación (contrato §4). */

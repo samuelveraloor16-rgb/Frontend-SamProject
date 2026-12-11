@@ -445,6 +445,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
   const navigation = Object.fromEntries(['goBack', 'replace', 'navigate'].map((name) =>
     [name, (...args) => navegaciones.push([name, ...args])]));
   const queryClient = {
+    setQueryData: (key, updater) => { queries[key[0]].data = updater(queries[key[0]].data); },
     invalidateQueries: (arg) => {
       invalidadas.push(plain(arg));
       for (const entry of cacheEntries) {
@@ -484,7 +485,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
       ediciones.push({ id, input: plain(input) });
       return { id, proyectoId: 'p1', ...input };
     } }, '../api/proyectos': {}, '../api/etiquetas': {}, '../api/espacios': {},
-    '../api/client': { mensajeDeError: () => 'Error' }, '../theme/colors': { colors: {} },
+    '../api/client': { mensajeDeError: () => 'Error' }, '../api/tokenStorage': { getTokenVersion: () => 1 }, '../theme/colors': { colors: {} },
     '../lib/fechaEntrada': fecha, '../lib/accionesProyecto': acciones, '../lib/cacheTareas': cache,
     '../lib/jerarquiaTareas': jerarquia,
     '../hooks/useEspacios': { useEspacios: () => ({ ...queries.espacios,
@@ -496,7 +497,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea', 'SelectorEtiquetasTarea']) {
+    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea', 'SelectorEtiquetasTarea', 'CrearSubtareaForm']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;
@@ -911,6 +912,33 @@ function enviarEdicion(h) {
   h.find((n) => n.props.accessibilityLabel === 'Guardar cambios').props.onPress();
   return h.mutations[0].enviados.at(-1);
 }
+test('RF12 detalle: reemplaza conjunto completo de etiquetas solo al guardar; doble PATCH bloqueado', () => {
+  const h = pantalla('TareaDetalleScreen', { tareaId: 't1' });
+  h.queries.tarea.data.etiquetas = [{ id: 'e-fuera', nombre: 'Actual fuera de página' }];
+  h.render();
+  const selector = h.find(n => n.type === 'SelectorEtiquetasTarea');
+  assert.deepEqual(plain(selector.props.actuales), h.queries.tarea.data.etiquetas);
+  selector.props.onSeleccionar(['e-nueva']); h.render();
+  assert.equal(h.invalidadas.length,0); assert.equal(h.mutations[0].enviados.length,0);
+  const send = h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.onPress; send(); send();
+  assert.equal(h.mutations[0].enviados.length,1);
+  const op = h.mutations[0].enviados[0]; assert.deepEqual(plain(op.cambios), { etiquetas: ['e-nueva'] });
+  h.mutations[0].options.onError({ statusCode: 400 }, op); h.mutations[0].options.onSettled(null,null,op); h.render();
+  assert.deepEqual(plain(h.find(n => n.type === 'SelectorEtiquetasTarea').props.seleccionadas), ['e-nueva']);
+  h.find(n => n.type === 'SelectorEtiquetasTarea').props.onSeleccionar([]); h.render();
+  h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.onPress();
+  assert.deepEqual(plain(h.mutations[0].enviados[1].cambios), { etiquetas: [] });
+});
+test('RF12 detalle: alta de etiqueta bloquea guardar; archivado conserva consulta sin cambios', () => {
+  const h = pantalla('TareaDetalleScreen', { tareaId: 't1' }).render();
+  h.find(n => n.props.label === 'Título').props.onChangeText('Borrador'); h.render();
+  const finish = h.find(n => n.type === 'SelectorEtiquetasTarea').props.onInicio(); h.render();
+  assert.equal(h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.disabled,true);
+  finish(); h.render(); assert.equal(h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.disabled,false);
+  h.queries.proyecto.data.archivado = true; h.render();
+  assert.equal(h.find(n => n.type === 'SelectorEtiquetasTarea').props.disabled,true);
+  assert.equal(h.find(n => n.type === 'CrearSubtareaForm'), undefined);
+});
 
 test('A9: claves de edición usan origen y las claves reales de calendario/Bandeja', () => {
   assert.deepEqual(plain(acciones.clavesInvalidacionTrasEditarTarea({ tareaId: 't1', proyectoId: 'p1', espacioId: 's1' })), [
@@ -967,17 +995,18 @@ test('A9: edición tardía conserva tarea/proyecto/espacio originales con callba
   assert.equal(h.navegaciones.length, 0);
 });
 
-test('A9: proyecto pendiente o ajeno no inventa espacio; invalida prefijo calendario seguro', () => {
+test('A9: proyecto pendiente o ajeno bloquea escritura; invalidación sin espacio conserva prefijo seguro', () => {
   for (const proyecto of [null, { id: 'p-anterior', espacioId: 's-ajeno', miembros: [] }]) {
     const h = pantalla('TareaDetalleScreen', { tareaId: 't1' });
     h.queries.proyecto.data = proyecto;
-    const op = enviarEdicion(h);
-    assert.equal(op.proyectoId, 'p1');
-    assert.equal(op.espacioId, undefined);
-    h.mutations[0].options.onSuccess({ id: 't1' }, op);
-    assert.ok(h.invalidadas.some((entry) => JSON.stringify(entry.queryKey) === '["calendario"]'));
-    assert.ok(h.invalidadas.some((entry) => JSON.stringify(entry.queryKey) === '["proyecto-bandeja","p1"]'));
-    assert.ok(!JSON.stringify(h.invalidadas).includes('s-ajeno'));
+    h.render();
+    assert.equal(h.find((n) => n.props.label === 'Título').props.editable, false);
+    assert.equal(h.find((n) => n.props.accessibilityLabel === 'Guardar cambios'), undefined);
+    assert.equal(h.mutations[0].enviados.length, 0);
+    const claves = plain(acciones.clavesInvalidacionTrasEditarTarea({ tareaId: 't1', proyectoId: 'p1' }));
+    assert.ok(claves.some(key => JSON.stringify(key) === '["calendario"]'));
+    assert.ok(claves.some(key => JSON.stringify(key) === '["proyecto-bandeja","p1"]'));
+    assert.ok(!JSON.stringify(claves).includes('s-ajeno'));
     assert.equal(h.navegaciones.length, 0);
   }
 });

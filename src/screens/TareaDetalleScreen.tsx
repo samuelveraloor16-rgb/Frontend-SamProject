@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,17 +16,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   actualizarTarea,
   cambiarEstadoTarea,
-  crearSubtarea,
   eliminarTarea,
   obtenerTarea,
   type ActualizarTareaInput,
 } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
-import { listarEtiquetasEspacio } from '../api/etiquetas';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
-import type { EstadoTarea, Etiqueta, PrioridadTarea, Proyecto, TareaDetalle } from '../api/types';
+import type { EstadoTarea, PrioridadTarea, Proyecto, TareaDetalle } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { FormField } from '../components/FormField';
 import { FechaLimiteField } from '../components/FechaLimiteField';
@@ -37,9 +34,13 @@ import { formatFechaCorta } from '../lib/format';
 import { entradaAIso, isoAEntrada } from '../lib/fechaEntrada';
 import { ComentariosSection } from '../components/ComentariosSection';
 import { accesoComentariosDenegado, comentariosKey } from '../lib/comentariosLectura';
-import { clavesInvalidacionTrasEditarTarea } from '../lib/accionesProyecto';
+import { accesoDenegado, clavesInvalidacionTrasEditarTarea, resultadoIncierto } from '../lib/accionesProyecto';
 import { invalidarClaves } from '../lib/cacheTareas';
 import { MoverTarea } from '../components/MoverTarea';
+import { SelectorEtiquetasTarea } from '../components/SelectorEtiquetasTarea';
+import { CrearSubtareaForm } from '../components/CrearSubtareaForm';
+import { useGuardaContexto } from '../lib/useGuardaContexto';
+import { getTokenVersion } from '../api/tokenStorage';
 
 type Ruta = RouteProp<RootStackParamList, 'TareaDetalle'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -48,6 +49,8 @@ type EdicionTarea = {
   proyectoId: string;
   espacioId?: string;
   cambios: ActualizarTareaInput;
+  vigente: () => boolean;
+  terminar: () => void;
 };
 
 const PRIORIDAD_ETIQUETA: Record<PrioridadTarea, string> = {
@@ -104,13 +107,6 @@ export function TareaDetalleScreen() {
     if (accesoPerdido) queryClient.removeQueries({ queryKey: comentariosKey(tareaId), exact: true });
   }, [accesoPerdido, queryClient, tareaId]);
 
-  const espacioId = proyecto?.espacioId;
-  const etiquetasQuery = useQuery({
-    queryKey: ['etiquetas', espacioId],
-    enabled: !!espacioId,
-    queryFn: () => listarEtiquetasEspacio(espacioId!),
-  });
-
   if (tareaQuery.isLoading) {
     return (
       <View className="flex-1 bg-background">
@@ -147,11 +143,9 @@ export function TareaDetalleScreen() {
 
   return (
     <DetalleContenido
-      key={tarea.id}
+      key={`${getTokenVersion()}:${tarea.id}:${tarea.proyectoId}:${proyecto?.espacioId ?? ''}`}
       tarea={tarea}
       proyecto={proyecto}
-      etiquetasDisponibles={etiquetasQuery.data?.datos ?? []}
-      etiquetasCargando={etiquetasQuery.isLoading}
       puedeMover={proyectoQuery.isSuccess && !proyectoQuery.isError && proyecto?.id === tarea.proyectoId && !proyecto.archivado}
     />
   );
@@ -160,8 +154,6 @@ export function TareaDetalleScreen() {
 type DetalleContenidoProps = {
   tarea: TareaDetalle;
   proyecto: Proyecto | null;
-  etiquetasDisponibles: Etiqueta[];
-  etiquetasCargando: boolean;
   puedeMover: boolean;
 };
 
@@ -173,14 +165,28 @@ type DetalleContenidoProps = {
 function DetalleContenido({
   tarea,
   proyecto,
-  etiquetasDisponibles,
-  etiquetasCargando,
   puedeMover,
 }: DetalleContenidoProps) {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
   const tareaId = tarea.id;
-  const soloLectura = proyecto?.archivado === true;
+  const [accesoPerdido, setAccesoPerdido] = useState(false);
+  const [operacionPendiente, setOperacionPendiente] = useState(false);
+  const [incierto, setIncierto] = useState(false);
+  const operacion = useRef<object | null>(null);
+  const contexto = useGuardaContexto(`${tareaId}:${tarea.proyectoId}:${proyecto?.espacioId ?? ''}`);
+  const soloLectura = proyecto?.archivado === true || !puedeMover || accesoPerdido;
+  const bloqueado = soloLectura || operacionPendiente || incierto;
+  const iniciarOperacion = () => {
+    if (bloqueado || operacion.current) return null;
+    const token = {};
+    operacion.current = token;
+    setOperacionPendiente(true);
+    return () => {
+      if (operacion.current !== token) return;
+      operacion.current = null; setOperacionPendiente(false);
+    };
+  };
 
   const [titulo, setTitulo] = useState(tarea.titulo);
   const [descripcion, setDescripcion] = useState(tarea.descripcion ?? '');
@@ -193,7 +199,6 @@ function DetalleContenido({
   const [picker, setPicker] = useState<'estado' | 'prioridad' | 'responsable' | null>(null);
   const [errorTitulo, setErrorTitulo] = useState<string | null>(null);
   const [guardadoVisible, setGuardadoVisible] = useState(false);
-  const [nuevaSubtarea, setNuevaSubtarea] = useState('');
 
   useEffect(() => {
     if (!guardadoVisible) return;
@@ -232,7 +237,7 @@ function DetalleContenido({
 
   const hayCambios = Object.keys(cambios).length > 0;
   const tituloValido = titulo.trim().length >= 1 && titulo.trim().length <= 200;
-  const puedeGuardar = !soloLectura && hayCambios && tituloValido && !fechaInvalida;
+  const puedeGuardar = !bloqueado && hayCambios && tituloValido && !fechaInvalida;
 
   const invalidarRelacionadas = () => {
     void queryClient.invalidateQueries({ queryKey: ['tarea', tareaId] });
@@ -245,13 +250,20 @@ function DetalleContenido({
 
   const guardar = useMutation({
     mutationFn: (edicion: EdicionTarea) => actualizarTarea(edicion.tareaId, edicion.cambios),
-    onSuccess: (_tareaActualizada, edicion) => {
+    onSuccess: (tareaActualizada, edicion) => {
       // TanStack puede usar callbacks nuevos: el destino siempre es el capturado al enviar.
       invalidarClaves(queryClient, clavesInvalidacionTrasEditarTarea(edicion));
-      if (edicion.tareaId === tareaId && edicion.proyectoId === tarea.proyectoId) {
+      if (edicion.vigente() && edicion.tareaId === tareaId && edicion.proyectoId === tarea.proyectoId) {
+        queryClient.setQueryData(['tarea', edicion.tareaId], (prev: TareaDetalle | undefined) => prev ? { ...prev, ...tareaActualizada, subtareasDetalle: prev.subtareasDetalle } : prev);
         setGuardadoVisible(true);
       }
     },
+    onError: (error, edicion) => {
+      if (!edicion.vigente()) return;
+      if (accesoDenegado(error)) setAccesoPerdido(true);
+      else if (resultadoIncierto(error)) setIncierto(true);
+    },
+    onSettled: (_data, _error, edicion) => edicion.terminar(),
   });
 
   const cambiarEstado = useMutation({
@@ -270,14 +282,6 @@ function DetalleContenido({
     onSuccess: invalidarRelacionadas,
   });
 
-  const agregarSubtarea = useMutation({
-    mutationFn: (tituloNueva: string) => crearSubtarea(tareaId, { titulo: tituloNueva }),
-    onSuccess: () => {
-      setNuevaSubtarea('');
-      invalidarRelacionadas();
-    },
-  });
-
   const eliminar = useMutation({
     mutationFn: () => eliminarTarea(tareaId),
     onSuccess: () => {
@@ -291,7 +295,6 @@ function DetalleContenido({
     cambiarEstado.error ??
     cambiarEstadoSubtarea.error ??
     eliminarSubtarea.error ??
-    agregarSubtarea.error ??
     eliminar.error ??
     null;
 
@@ -311,10 +314,6 @@ function DetalleContenido({
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Eliminar', style: 'destructive', onPress: () => eliminarSubtarea.mutate(id) },
     ]);
-  };
-
-  const toggleEtiqueta = (id: string) => {
-    setEtiquetaIds((prev) => (prev.includes(id) ? prev.filter((e) => e !== id) : [...prev, id]));
   };
 
   const subtareas = tarea.subtareasDetalle ?? [];
@@ -342,7 +341,7 @@ function DetalleContenido({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
       >
-        {soloLectura ? (
+        {proyecto?.archivado ? (
           <View className="mb-4 flex-row items-center gap-2 rounded-xl border border-tertiary bg-[#FBF9EE] px-4 py-3">
             <Ionicons name="archive-outline" size={18} color={colors.text} />
             <Text className="flex-1 text-[13px] leading-5 text-text">
@@ -356,7 +355,7 @@ function DetalleContenido({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Estado: ${ESTADO_ETIQUETA[tarea.estado]}. Tocar para cambiar.`}
-            disabled={soloLectura}
+            disabled={bloqueado}
             onPress={() => setPicker('estado')}
             className="flex-row items-center gap-1.5 rounded-full border border-primary bg-primary px-4 py-2 active:opacity-80"
           >
@@ -383,7 +382,7 @@ function DetalleContenido({
               setErrorTitulo(null);
               guardar.reset();
             }}
-            editable={!soloLectura}
+             editable={!bloqueado}
             maxLength={200}
             error={errorTitulo}
             placeholder="¿Qué hay que hacer?"
@@ -396,7 +395,7 @@ function DetalleContenido({
               setDescripcion(t);
               guardar.reset();
             }}
-            editable={!soloLectura}
+             editable={!bloqueado}
             multiline
             numberOfLines={5}
             textAlignVertical="top"
@@ -408,7 +407,7 @@ function DetalleContenido({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Prioridad: ${PRIORIDAD_ETIQUETA[prioridad]}. Tocar para cambiar.`}
-            disabled={soloLectura}
+             disabled={bloqueado}
             onPress={() => setPicker('prioridad')}
             className="mb-4 min-h-[52px] flex-row items-center justify-between rounded-xl border border-[#D5DFD8] bg-white px-4 py-3 active:bg-secondary"
           >
@@ -423,7 +422,7 @@ function DetalleContenido({
               setFechaLimite(value);
               guardar.reset();
             }}
-            disabled={soloLectura || guardar.isPending}
+            disabled={bloqueado}
           />
           {tarea.fechaLimite && <Text className="mb-3 text-[13px] text-text">Guardada: {formatFechaCorta(tarea.fechaLimite)}. Si no cambias el día, se conserva la hora.</Text>}
           {fechaInvalida ? (
@@ -436,7 +435,7 @@ function DetalleContenido({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Cambiar responsable"
-            disabled={soloLectura}
+            disabled={bloqueado}
             onPress={() => setPicker('responsable')}
             className="mb-4 min-h-[52px] flex-row items-center justify-between rounded-xl border border-[#D5DFD8] bg-white px-4 py-3 active:bg-secondary"
           >
@@ -456,48 +455,12 @@ function DetalleContenido({
             <Ionicons name="chevron-down" size={18} color="#8A968E" />
           </Pressable>
 
-          <Text className="mb-1.5 text-[13px] font-semibold text-text">Etiquetas</Text>
-          {etiquetasCargando ? (
-            <ActivityIndicator className="mb-4 self-start" color={colors.primary} />
-          ) : etiquetasDisponibles.length === 0 ? (
-            <Text className="mb-4 text-[13px] text-text opacity-60">
-              Este espacio aún no tiene etiquetas.
-            </Text>
-          ) : (
-            <View className="mb-4 flex-row flex-wrap gap-2">
-              {etiquetasDisponibles.map((etiqueta) => {
-                const seleccionada = etiquetaIds.includes(etiqueta.id);
-                return (
-                  <Pressable
-                    key={etiqueta.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: seleccionada }}
-                    accessibilityLabel={`Etiqueta ${etiqueta.nombre}`}
-                    disabled={soloLectura}
-                    onPress={() => toggleEtiqueta(etiqueta.id)}
-                    className={`flex-row items-center gap-1.5 rounded-full border px-3 py-2 ${
-                      seleccionada ? 'border-primary bg-primary' : 'border-secondary bg-white'
-                    }`}
-                  >
-                    <View
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: etiqueta.color }}
-                    />
-                    <Text
-                      className={`text-[13px] font-semibold ${
-                        seleccionada ? 'text-[#F7F8F5]' : 'text-text'
-                      }`}
-                    >
-                      {etiqueta.nombre}
-                    </Text>
-                    {seleccionada ? (
-                      <Ionicons name="checkmark" size={13} color="#F7F8F5" />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
+          {proyecto ? <SelectorEtiquetasTarea key={`${tareaId}:${proyecto.espacioId}`} proyectoId={tarea.proyectoId}
+            espacioId={proyecto.espacioId} seleccionadas={etiquetaIds} actuales={tarea.etiquetas}
+            onSeleccionar={setEtiquetaIds} disabled={bloqueado} onInicio={iniciarOperacion}
+            onAccesoPerdido={() => setAccesoPerdido(true)} /> : null}
+          {accesoPerdido ? <Text accessibilityLiveRegion="polite" className="mb-3 text-[#8C2F28]">Esta tarea ya no está disponible o no tienes acceso. Vuelve al proyecto y actualiza la lista.</Text> : null}
+          {incierto ? <Text accessibilityLiveRegion="polite" className="mb-3 text-text">No se pudo confirmar el guardado. Vuelve al proyecto y actualiza la tarea antes de editarla otra vez. Tu borrador se conserva aquí.</Text> : null}
 
           {!soloLectura ? (
             <Pressable
@@ -509,12 +472,21 @@ function DetalleContenido({
                   setErrorTitulo('El título es obligatorio (máximo 200 caracteres).');
                   return;
                 }
+                if (!puedeGuardar) return;
+                const vigenteContexto = contexto.capturar();
+                const version = getTokenVersion();
+                const vigente = () => version === getTokenVersion() && vigenteContexto();
+                if (!vigente()) return;
+                const terminar = iniciarOperacion();
+                if (!terminar) return;
                 guardar.mutate({
                   tareaId,
                   proyectoId: tarea.proyectoId,
                   // No asociar un proyecto anterior/en carga a la tarea actual.
                   espacioId: proyecto?.id === tarea.proyectoId ? proyecto.espacioId : undefined,
                   cambios,
+                  vigente,
+                  terminar,
                 });
               }}
               className={`min-h-[52px] flex-row items-center justify-center gap-2 rounded-2xl ${
@@ -563,7 +535,7 @@ function DetalleContenido({
                         accessibilityRole="button"
                         accessibilityLabel={`Estado: ${ESTADO_ETIQUETA[sub.estado]}. Tocar para cambiar.`}
                         hitSlop={8}
-                        disabled={soloLectura}
+                        disabled={bloqueado}
                         onPress={() =>
                           cambiarEstadoSubtarea.mutate({
                             id: sub.id,
@@ -600,7 +572,8 @@ function DetalleContenido({
                       {!soloLectura ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Eliminar subtarea ${sub.titulo}`}
+                           accessibilityLabel={`Eliminar subtarea ${sub.titulo}`}
+                           disabled={bloqueado}
                           hitSlop={8}
                           onPress={() => confirmarEliminarSubtarea(sub.id, sub.titulo)}
                           className="h-10 w-10 items-center justify-center rounded-full active:bg-secondary"
@@ -618,58 +591,22 @@ function DetalleContenido({
               </Text>
             )}
 
-            {!soloLectura ? (
-              <View className="mt-3 flex-row items-center gap-2">
-                <TextInput
-                  accessibilityLabel="Título de la nueva subtarea"
-                  value={nuevaSubtarea}
-                  onChangeText={setNuevaSubtarea}
-                  onSubmitEditing={() => {
-                    const t = nuevaSubtarea.trim();
-                    if (t) agregarSubtarea.mutate(t);
-                  }}
-                  placeholder="Añadir subtarea…"
-                  placeholderTextColor="#8A968E"
-                  maxLength={200}
-                  returnKeyType="done"
-                  className="min-h-[48px] flex-1 rounded-xl border border-[#D5DFD8] bg-background px-4 text-[15px] text-text"
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Añadir subtarea"
-                  disabled={nuevaSubtarea.trim().length === 0 || agregarSubtarea.isPending}
-                  onPress={() => agregarSubtarea.mutate(nuevaSubtarea.trim())}
-                  className={`h-12 w-12 items-center justify-center rounded-xl ${
-                    nuevaSubtarea.trim().length === 0 || agregarSubtarea.isPending
-                      ? 'bg-secondary'
-                      : 'bg-primary'
-                  }`}
-                >
-                  {agregarSubtarea.isPending ? (
-                    <ActivityIndicator color="#F7F8F5" size="small" />
-                  ) : (
-                    <Ionicons
-                      name="add"
-                      size={24}
-                      color={nuevaSubtarea.trim().length === 0 ? '#8A968E' : '#F7F8F5'}
-                    />
-                  )}
-                </Pressable>
-              </View>
-            ) : null}
+            {!soloLectura && proyecto ? <CrearSubtareaForm key={`${tareaId}:${tarea.proyectoId}:${proyecto.espacioId}`}
+              tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} disabled={bloqueado}
+              onInicio={iniciarOperacion} onAccesoPerdido={() => setAccesoPerdido(true)} /> : null}
           </View>
         ) : null}
 
         <ComentariosSection key={tareaId} tareaId={tareaId} soloLectura={soloLectura} />
 
-        {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || agregarSubtarea.isPending || eliminar.isPending} /> : null}
+        {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={bloqueado || hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || eliminar.isPending} /> : null}
 
         {/* Eliminar tarea */}
         {!soloLectura ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Eliminar tarea"
-            disabled={eliminar.isPending}
+            disabled={bloqueado || eliminar.isPending}
             onPress={confirmarEliminar}
             className="mt-5 min-h-[52px] flex-row items-center justify-center gap-2 rounded-2xl border border-[#B3261E] active:bg-[#FAE8E6]"
           >
