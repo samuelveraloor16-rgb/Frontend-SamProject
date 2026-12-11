@@ -45,7 +45,7 @@ test('API sin retry: 400/401/404/429/500/red; 401 explícito nunca cierra la ses
   for (const status of [0,400,401,404,429,500]) {
     let calls = 0, exits = 0;
     const client = load('api/client', { './config': {API_BASE_URL:''}, './tokenStorage':{getToken:()=> 'new',getTokenVersion:()=>2} }, {
-      fetch: async () => { calls++; if (!status) throw new Error('offline'); return {status,ok:false,text:async()=>'{"message":"error"}'}; },
+      fetch: async () => { calls++; if (!status) throw new Error('offline'); return {status,ok:false,headers:{get:()=>null},text:async()=>'{"message":"error"}'}; },
     });
     client.setUnauthorizedHandler(()=>exits++);
     const a = load('api/metricas',{'./client':client});
@@ -164,7 +164,9 @@ test('navegación registrada/conectada y ciclo foco/AppState/sesión declarado; 
   assert.ok(project.includes("navigation.navigate('PanelProyecto', { proyectoId })"));
   assert.ok(ui.includes('sello.generation')&&ui.includes('sello.tokenVersion')&&ui.includes('key={`${proyectoId}:'));
   assert.ok(ui.includes('useFocusEffect(useCallback')&&ui.includes('controller.suspender()')&&ui.includes("AppState.addEventListener('change'"));
-  assert.ok(ui.includes('ScrollView')&&ui.includes('No se muestran cifras anteriores')&&ui.includes('Proyecto archivado · solo lectura'));
+   // El texto cambió; la ausencia efectiva de cifras anteriores se comprueba abajo,
+   // no mediante una frase que por sí sola nunca acreditó ese comportamiento.
+   assert.ok(ui.includes('ScrollView')&&ui.includes('Conéctate y reintenta para ver información actualizada.')&&ui.includes('Proyecto archivado · solo lectura'));
   assert.ok(!ui.includes('useQuery')&&!ui.includes('obtenerProgreso')&&!ui.includes('listarTareas'));
   assert.match(project,/minHeight: 48/);
 });
@@ -184,7 +186,7 @@ test('UI harness de hooks: carga/foco/actualizar/error/archivo/404, suspensión 
   });
   const screen=()=>render(PanelProyectoScreen());
   const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
-  assert.ok(!text(screen()).includes('Total contable'));
+   assert.ok(!text(screen()).includes('73.4%'));
   const cleanup=focus(); assert.equal(captured,'captured'); assert.ok(text(screen()).includes('Actualizando el panel'));
   await flush(); let tree=screen(); assert.ok(text(tree).includes('Proyecto real'));
   assert.ok(text(tree).includes('Proyecto archivado · solo lectura')); assert.ok(text(tree).includes('73.4%'));
@@ -192,7 +194,7 @@ test('UI harness de hooks: carga/foco/actualizar/error/archivo/404, suspensión 
   nodes(tree).find(n=>n.type==='Button'&&n.props.titulo==='Actualizar panel').props.onPress();
   assert.ok(!text(screen()).includes('73.4%')); assert.ok(nodes(screen()).some(n=>n.type==='Button'&&n.props.cargando));
   d.reject(new cl.ApiRequestError(429,'Limit',['privado'])); await flush();
-  tree=screen(); assert.ok(text(tree).includes('Demasiados intentos')); assert.ok(!text(tree).includes('Total contable'));
+   tree=screen(); assert.ok(text(tree).includes('Demasiados intentos')); assert.ok(!text(tree).includes('73.4%')); assert.ok(!text(tree).includes('Total: 81'));
   get=async()=>metricas(); nodes(tree).find(n=>n.type==='Button'&&n.props.titulo==='Reintentar panel').props.onPress(); await flush();
   assert.ok(text(screen()).includes('73.4%'));
   appChange('background'); assert.ok(!text(screen()).includes('73.4%'));
