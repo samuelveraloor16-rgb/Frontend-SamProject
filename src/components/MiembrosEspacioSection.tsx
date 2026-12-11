@@ -64,7 +64,7 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     if (!vigente() || !navigation.isFocused() || operation.getSnapshot().pendiente || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
     if (accion.tipo !== 'rol' && actual.current.personal) return;
-    if (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId) return;
+    if (accion.tipo === 'quitar' && (accion.miembro.usuarioId === sello?.usuarioId || accion.miembro.rol !== 'MIEMBRO')) return;
     if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     setConfirmacion(accion);
   };
@@ -73,7 +73,7 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     if (!accion || !vigente() || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
     if (accion.tipo !== 'rol' && actual.current.personal) return;
-    if (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId) return;
+    if (accion.tipo === 'quitar' && (accion.miembro.usuarioId === sello?.usuarioId || accion.miembro.rol !== 'MIEMBRO')) return;
     if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     const vista = guarda.capturar();
     const salida = accion.tipo === 'salir' || (accion.tipo === 'quitar' && accion.miembro.usuarioId === sello?.usuarioId);
@@ -122,14 +122,16 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
       <Text selectable className="mt-1 text-[13px] text-text">{miembro.email}</Text>
       <Text className="mt-1 text-[13px] text-primary">{roles[miembro.rol]}</Text>
       {esAdmin && <View className="mt-2 gap-y-2">
-        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && <Pressable
+        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'MIEMBRO' && <Pressable
           accessibilityRole="button" accessibilityLabel={`Eliminar miembro: ${miembro.nombre}`}
-          disabled={!permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
-          accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
+          disabled={!permitido || bloqueado}
+          accessibilityState={{ disabled: !permitido || bloqueado }}
           onPress={() => abrir({ tipo: 'quitar', miembro })}
           style={{ alignSelf: 'stretch', flexShrink: 0, minHeight: 48, borderWidth: 1, borderColor: '#E5B8B3', backgroundColor: '#FAE8E6', borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }}>
           <Text style={{ color: '#8C2F28', fontSize: 14, fontWeight: '600' }}>Eliminar miembro</Text>
         </Pressable>}
+        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'ADMINISTRADOR' &&
+          <Text className="text-[13px] leading-5 text-text">Para eliminar a esta persona, cambia primero su rol a miembro.</Text>}
         <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar rol de ${miembro.nombre}`}
           style={{ opacity: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
           accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}

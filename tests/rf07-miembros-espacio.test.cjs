@@ -31,7 +31,7 @@ function nodes(tree) {
 }
 const button = (tree, label) => nodes(tree).find(n => n.type === 'Pressable' && n.props.accessibilityLabel === label);
 const text = tree => nodes(tree).filter(n => n.type === 'Text').map(n => JSON.stringify(n.props.children)).join(' ');
-function harness({ admin = true, personal = false, self = false, adminCount = 2, request = async () => ({}), status = 0 } = {}) {
+function harness({ admin = true, personal = false, self = false, targetAdmin = false, adminCount = 2, request = async () => ({}), status = 0 } = {}) {
   let cursor = 0, current = true, focused = true, generation = 1, queryOptions;
   const values = [], calls = [], nav = [], invalidations = [];
   const refetch = async () => { calls.push(['refetch']); return {}; };
@@ -55,7 +55,7 @@ function harness({ admin = true, personal = false, self = false, adminCount = 2,
     react, 'react/jsx-runtime': jsx, 'react-native': native,
     '@react-navigation/native': { useNavigation: () => ({ isFocused: () => focused, reset: x => nav.push(plain(x)) }), useFocusEffect() {} },
     '@tanstack/react-query': { useQueryClient: () => client, useQuery: options => {
-      queryOptions = options; const data = page(options.queryKey.at(-1), query.empty ? [] : [{ ...miembro, ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]);
+      queryOptions = options; const data = page(options.queryKey.at(-1), query.empty ? [] : [{ ...miembro, ...(targetAdmin ? { rol: 'ADMINISTRADOR' } : {}), ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]);
       data.meta.totalAdministradores = query.totalAdministradores;
       return { ...query, data };
     } },
@@ -342,4 +342,17 @@ test('eliminar es primera acción explícita de otro miembro y ocupa ancho dispo
   assert.ok(buttons.indexOf(del) < buttons.indexOf(role));
   assert.equal(del.props.style.alignSelf, 'stretch'); assert.equal(del.props.style.flexShrink, 0); assert.equal(del.props.style.minHeight, 48);
   assert.match(text(tree), /Puedes eliminar a otra persona/);
+});
+test('otro administrador primero debe cambiar a miembro; nunca ofrece eliminación directa', async () => {
+  const h = harness({ targetAdmin: true, adminCount: 2 });
+  const tree = h.render();
+  assert.equal(button(tree, 'Eliminar miembro: Persona QA'), undefined);
+  assert.match(text(tree), /cambia primero su rol a miembro/);
+  const role = button(tree, 'Cambiar rol de Persona QA');
+  assert.equal(role.props.disabled, false);
+  role.props.onPress(); button(h.render(), 'Cancelar gestión de miembro').props.onPress();
+  assert.equal(h.calls.length, 0);
+  button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.deepEqual(h.calls[0], ['cambiarRolMiembro', 'equipo', 'otro', 'MIEMBRO']);
 });
