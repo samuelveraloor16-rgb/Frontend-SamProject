@@ -22,7 +22,7 @@ export function mensajeMiembros(error: unknown): string {
   if (status === 403) return 'Ya no tienes permiso para gestionar miembros. Actualiza para comprobar tu rol.';
   if (status === 404) return 'El espacio o la persona ya no están disponibles para tu cuenta. Actualiza para comprobarlo.';
   if (status === 409) return 'Debe quedar al menos un administrador en el espacio. Da el rol de administrador a otra persona antes de continuar.';
-  if (status === 400) return 'No se permite esta acción en este espacio. No puedes salir ni quitar miembros de tu espacio personal.';
+  if (status === 400) return 'No se pudo realizar la acción. Actualiza los miembros antes de volver a intentarlo.';
   if (status === 429) return 'Demasiados intentos. Espera antes de volver a intentarlo.';
   return 'No se pudo confirmar el resultado. Actualiza para comprobarlo antes de volver a intentarlo.';
 }

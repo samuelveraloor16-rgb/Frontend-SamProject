@@ -1,5 +1,11 @@
 # Ajustes tras validación física — RF07 y contraseñas
 
+**Precedencia 11/12/2026:** quitar/salir usa las mismas reglas en personal y
+equipo, sin privilegio de propietario ni reingreso automático. ADMIN quita otro
+MIEMBRO; otro ADMIN requiere degradación previa; último ADMIN protegido por
+conteo global y servidor. Evidencia vigente y 55 pruebas focales:
+`RF07_MIEMBROS_MOVIL.md`. Las condiciones por tipo descritas abajo son historia.
+
 Continuación autorizada de RF07, no nueva etapa. No se certifica cierre ni una
 nueva validación física del renderer. Se conserva como historia la entrega
 `6c3683b` y su informe `RF07_MIEMBROS_MOVIL.md`.

@@ -1,5 +1,56 @@
 # RF07 — Miembros del espacio (móvil)
 
+## Corrección autorizada vigente — personal y equipo (11/12/2026)
+
+La exclusión histórica por `esPersonal` se retira **solo de quitar/salir**:
+ADMIN puede quitar otro MIEMBRO; MIEMBRO sale voluntariamente; ADMIN sale o
+se autodegrada con `meta.totalAdministradores >= 2`. Con uno o conteo desconocido
+se bloquea prudentemente; Backend revalida siempre. Otro ADMIN exige cambiar
+primero su rol a MIEMBRO. No hay privilegio de creador, propietario o antigüedad,
+ni reingreso automático tras salir del personal.
+
+`MiembrosEspacioSection` elimina el campo `actual.personal`, los guards de
+apertura/confirmación y las condiciones de tipo en CTA quitar, instrucción para
+otro ADMIN, CTA salir y aviso de último ADMIN. Se elimina el mensaje de ccbc602
+y la atribución falsa del error400 a espacios personales en `mensajeMiembros`.
+Pantallas/hooks no tenían exclusión adicional para estas acciones; no se tocan.
+Se conservan diferencias de personal/equipo ajenas, endpoints/payloads/roles,
+conteo global del Backend, confirmaciones, bloqueo síncrono, permisos y guardas
+de sesión/generación/foco. No rediseño ni dependencias nuevas.
+
+Salida usa exactamente el flujo previo de equipo: reset a Principal/Inicio,
+purga privada de la misma sesión y reconsulta del listado. Incluso con cero
+espacios visibles Inicio sigue disponible y tarea rápida queda deshabilitada;
+sin consultar el espacio revocado ni restaurarlo automáticamente.
+
+Pruebas focales: **55/55 PASS** en `rf07-miembros-espacio.test.cjs` (39 anteriores
+con dos expectativas actualizadas +16 nuevas). Matriz personal/equipo: CTA y
+DELETE confirmado, cancelar sin API, MIEMBRO sin acciones sobre otros, salida
+ADMIN con dos y bloqueo con uno/desconocido/cambio durante confirmación,
+degradación previa, autodegradación, sesión antigua y refresco por foco. Prueba
+adicional une salida personal, QueryObserver real con listado vacío e Inicio
+instrumentado. Sin renderer nativo ni API/SQL reales. Las primeras dos
+expectativas nuevas de autodegradación se corrigieron para incluir el callback
+vigente de revocación; no se cambió la lógica para acomodar pruebas.
+`npm run typecheck` y `eslint src`: PASS. Evidencia local ignored:
+`.artifacts/rf07-ambos-tipos/`. QA API/PostgreSQL corresponde al agente Backend;
+no se repite aquí. RF07 continúa abierto a aprobación física Android.
+
+Metro8196 conservado sin reinicio: manifest/bundle/map200 SDK58 y fuentes de
+los dos módulos productivos iguales al sourcemap servido; QR PNG previo intacto
+para `exp://192.168.11.112:8081` en
+`.artifacts/metro-20261211/expo-go-192.168.11.112.png`. Bundle Android
+11.483.017 bytes, SHA256
+`fdcf211b6be5c87d9c0d864c3f18e87424fe2e030edc6e120dd2af8c7330e83b`.
+Esto no acredita bundle cargado en teléfono físico. Backend4288/PG10668 no
+reiniciados por Frontend; ningún envío externo ni modificación de datos.
+
+Pendientes intactos: proveedor de correo, avisos de dispositivo/correo,
+recordatorios y fallo previo RF21 por fixture sin headers (no modificado ni
+reejecutado). Calendario, preferencias, IA, Backend/PG y datos ajenos intactos.
+
+## Historia de la entrega inicial (restricción personal superada arriba)
+
 ## Recuperación y alcance
 
 Recuperación tras interrupción por créditos: Frontend estaba limpio en `2a1d3c2`,
@@ -21,8 +72,8 @@ es responsabilidad del orquestador. No se editó aquí.
   `InvitarModal`, cambiar rol y quitar miembros. El cuerpo del formulario previo,
   cierre, limpieza, toast «Invitación enviada correctamente» y manejo de errores
   no se modificaron. No se agregan miembros a proyectos ni se asignan tareas.
-- Miembro: directorio y salida propia, sin controles administrativos. Personal:
-  no ofrece quitar/salir. El Backend reautoriza cada operación; ocultar controles
+- Miembro: directorio y salida propia, sin controles administrativos. La
+  exclusión personal inicial fue retirada en la corrección vigente. Backend reautoriza cada operación; ocultar controles
   no es una barrera de seguridad.
 - Confirmación explícita para roles, eliminación y salida. Cancelar no envía
   solicitudes. Cerrojo síncrono y botones bloqueados durante escrituras; sin

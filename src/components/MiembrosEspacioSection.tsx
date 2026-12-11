@@ -55,15 +55,14 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
   const totalAdministradores = query.isSuccess && !query.isError && !query.isFetching && vigente()
     ? query.data?.meta.totalAdministradores : undefined;
   const puedeRetirarAdmin = puedeCederAdministracion(totalAdministradores) && !query.isFetching && !query.isError;
-  const actual = useRef({ permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol });
-  useLayoutEffect(() => { actual.current = { permitido, personal: espacio?.esPersonal, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol }; },
+  const actual = useRef({ permitido, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol });
+  useLayoutEffect(() => { actual.current = { permitido, disponible: !!espacio, puedeRetirarAdmin, miRol: espacio?.miRol }; },
     [permitido, espacio, puedeRetirarAdmin]);
   const requiereOtroAdmin = (accion: Accion) => accion.tipo === 'salir' ? actual.current.miRol === 'ADMINISTRADOR'
     : accion.miembro.rol === 'ADMINISTRADOR' && (accion.tipo === 'quitar' || accion.rol === 'MIEMBRO');
   const abrir = (accion: Accion) => {
     if (!vigente() || !navigation.isFocused() || operation.getSnapshot().pendiente || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
-    if (accion.tipo !== 'rol' && actual.current.personal) return;
     if (accion.tipo === 'quitar' && (accion.miembro.usuarioId === sello?.usuarioId || accion.miembro.rol !== 'MIEMBRO')) return;
     if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     setConfirmacion(accion);
@@ -72,7 +71,6 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     const accion = confirmacion;
     if (!accion || !vigente() || !actual.current.disponible) return;
     if (accion.tipo !== 'salir' && !actual.current.permitido) return;
-    if (accion.tipo !== 'rol' && actual.current.personal) return;
     if (accion.tipo === 'quitar' && (accion.miembro.usuarioId === sello?.usuarioId || accion.miembro.rol !== 'MIEMBRO')) return;
     if (requiereOtroAdmin(accion) && !actual.current.puedeRetirarAdmin) return;
     const vista = guarda.capturar();
@@ -114,15 +112,14 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     {query.isPending && <ActivityIndicator color={colors.primary} />}
     {query.isError && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] text-[#8C2F28]">{mensajeMiembros(query.error)}</Text>}
     {!!espacio && <Text className="mt-3 text-[13px] leading-5 text-text">
-      {espacio.esPersonal ? 'Este es tu espacio personal: en él no se eliminan miembros. Para trabajar con otras personas, usa un espacio de equipo.'
-        : esAdmin ? 'Puedes eliminar a otra persona desde su ficha.' : 'Solo un administrador puede cambiar roles o eliminar miembros.'}
+      {esAdmin ? 'Puedes eliminar a otra persona desde su ficha.' : 'Solo un administrador puede cambiar roles o eliminar miembros.'}
     </Text>}
     {data?.datos.map(miembro => <View key={miembro.usuarioId} style={{ alignSelf: 'stretch' }} className="mt-3 border-t border-secondary pt-3">
       <Text className="text-[15px] font-semibold text-text">{miembro.nombre}{miembro.usuarioId === sello?.usuarioId ? ' (tú)' : ''}</Text>
       <Text selectable className="mt-1 text-[13px] text-text">{miembro.email}</Text>
       <Text className="mt-1 text-[13px] text-primary">{roles[miembro.rol]}</Text>
       {esAdmin && <View className="mt-2 gap-y-2">
-        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'MIEMBRO' && <Pressable
+        {miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'MIEMBRO' && <Pressable
           accessibilityRole="button" accessibilityLabel={`Eliminar miembro: ${miembro.nombre}`}
           disabled={!permitido || bloqueado}
           accessibilityState={{ disabled: !permitido || bloqueado }}
@@ -130,7 +127,7 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
           style={{ alignSelf: 'stretch', flexShrink: 0, minHeight: 48, borderWidth: 1, borderColor: '#E5B8B3', backgroundColor: '#FAE8E6', borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }}>
           <Text style={{ color: '#8C2F28', fontSize: 14, fontWeight: '600' }}>Eliminar miembro</Text>
         </Pressable>}
-        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'ADMINISTRADOR' &&
+        {miembro.usuarioId !== sello?.usuarioId && miembro.rol === 'ADMINISTRADOR' &&
           <Text className="text-[13px] leading-5 text-text">Para eliminar a esta persona, cambia primero su rol a miembro.</Text>}
         <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar rol de ${miembro.nombre}`}
           style={{ opacity: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
@@ -151,14 +148,14 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
         onPress={() => setPage(p => p + 1)} className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">Siguiente</Text></Pressable>}
     </View>
     {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-2 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
-    {!!espacio && !espacio.esPersonal && <Pressable accessibilityRole="button" accessibilityLabel="Abandonar espacio"
+    {!!espacio && <Pressable accessibilityRole="button" accessibilityLabel="Abandonar espacio"
       style={{ opacity: bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
       disabled={bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
       accessibilityState={{ disabled: bloqueado || query.isError || (espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
       onPress={() => abrir({ tipo: 'salir' })} className="mt-2 min-h-[48px] justify-center border-t border-secondary">
       <Text className="font-semibold text-[#8C2F28]">Abandonar espacio</Text>
     </Pressable>}
-    {!!espacio && !espacio.esPersonal && espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin
+    {!!espacio && espacio.miRol === 'ADMINISTRADOR' && !puedeRetirarAdmin
       && <Text accessibilityLiveRegion="polite" className="text-[13px] leading-5 text-text">{avisoAdministracion(totalAdministradores)}</Text>}
     {confirmacion && <Modal visible transparent animationType="fade" onRequestClose={() => { if (!state.pendiente) setConfirmacion(null); }}>
       <View className="flex-1 justify-center bg-black/40 px-5"><View accessibilityViewIsModal className="rounded-2xl bg-background p-5">

@@ -32,7 +32,7 @@ function nodes(tree) {
 const button = (tree, label) => nodes(tree).find(n => n.type === 'Pressable' && n.props.accessibilityLabel === label);
 const text = tree => nodes(tree).filter(n => n.type === 'Text').map(n => JSON.stringify(n.props.children)).join(' ');
 function harness({ admin = true, personal = false, self = false, targetAdmin = false, adminCount = 2, request = async () => ({}), status = 0 } = {}) {
-  let cursor = 0, current = true, focused = true, generation = 1, queryOptions;
+  let cursor = 0, current = true, focused = true, generation = 1, queryOptions, focusEffect;
   const values = [], calls = [], nav = [], invalidations = [];
   const refetch = async () => { calls.push(['refetch']); return {}; };
   const query = { isSuccess: true, isError: !!status, error: new ApiRequestError(status), isFetching: false, isPending: false, refetch,
@@ -53,7 +53,7 @@ function harness({ admin = true, personal = false, self = false, targetAdmin = f
     onInvitar: () => calls.push(['invitar']), onRevocarAdmin: () => { props.esAdmin = false; calls.push(['revocar']); } };
   const Component = load('components/MiembrosEspacioSection.tsx', {
     react, 'react/jsx-runtime': jsx, 'react-native': native,
-    '@react-navigation/native': { useNavigation: () => ({ isFocused: () => focused, reset: x => nav.push(plain(x)) }), useFocusEffect() {} },
+    '@react-navigation/native': { useNavigation: () => ({ isFocused: () => focused, reset: x => nav.push(plain(x)) }), useFocusEffect(fn) { focusEffect = fn; } },
     '@tanstack/react-query': { useQueryClient: () => client, useQuery: options => {
       queryOptions = options; const data = page(options.queryKey.at(-1), query.empty ? [] : [{ ...miembro, ...(targetAdmin ? { rol: 'ADMINISTRADOR' } : {}), ...(self ? { usuarioId: 'yo', rol: 'ADMINISTRADOR' } : {}) }]);
       data.meta.totalAdministradores = query.totalAdministradores;
@@ -68,7 +68,7 @@ function harness({ admin = true, personal = false, self = false, targetAdmin = f
   }).MiembrosEspacioSection;
   const render = () => { cursor = 0; return Component(props); };
   return { render, calls, nav, invalidations, props, query, options: () => queryOptions,
-    expire: () => { generation++; }, blur: () => { current = false; focused = false; } };
+    expire: () => { generation++; }, blur: () => { current = false; focused = false; }, focus: () => focusEffect() };
 }
 
 test('API: directorio paginado, PATCH body exacto, DELETE usuario y me sin body', async () => {
@@ -160,12 +160,12 @@ test('fila propia no ofrece autoeliminar; abandono es acción separada', () => {
   assert.equal(button(h.render(), 'Eliminar miembro: Persona QA'), undefined);
   assert.ok(button(h.render(), 'Abandonar espacio'));
 });
-test('personal: sin salir/quitar, rol se mantiene sujeto al backend', () => {
+test('personal: ofrece salir/quitar según rol, sin mensaje de prohibición por tipo', () => {
   const h = harness({ personal: true }); const tree = h.render();
-  assert.equal(button(tree, 'Abandonar espacio'), undefined); assert.equal(button(tree, 'Eliminar miembro: Persona QA'), undefined);
+  assert.ok(button(tree, 'Abandonar espacio')); assert.ok(button(tree, 'Eliminar miembro: Persona QA'));
   assert.ok(button(tree, 'Cambiar rol de Persona QA'));
-  // Mensaje claro del espacio personal, sin códigos ni jerga.
-  assert.match(text(tree), /espacio personal/i); assert.match(text(tree), /no se eliminan miembros/i);
+  assert.match(text(tree), /Puedes eliminar a otra persona/);
+  assert.doesNotMatch(text(tree), /no se eliminan miembros|usa un espacio de equipo/i);
   assert.doesNotMatch(text(tree), /\b400\b|\b403\b|\b409\b|esPersonal|miRol|backend/i);
 });
 test('permiso revocado mientras confirmación abierta bloquea handler antiguo', async () => {
@@ -266,11 +266,11 @@ test('conteo cae a1 con confirmación abierta: handler capturado ya no manda PAT
   const old = button(h.render(), 'Confirmar gestión de miembro'); h.query.totalAdministradores = 1; h.render(); old.props.onPress();
   assert.equal(h.calls.length, 0);
 });
-test('Eliminar miembro es visible sólo para admin sobre otro miembro de equipo, con nombre en confirmación', () => {
+test('Eliminar miembro es visible sólo para admin sobre otro miembro, con nombre en confirmación', () => {
   const h = harness(); const del = button(h.render(), 'Eliminar miembro: Persona QA');
   assert.ok(del); assert.equal(del.props.disabled, false); assert.equal(del.props.style.minHeight, 48);
   assert.match(text(del), /Eliminar miembro/); del.props.onPress(); assert.match(text(h.render()), /Persona QA perderá el acceso/);
-  for (const opts of [{ admin: false }, { self: true }, { personal: true }]) {
+  for (const opts of [{ admin: false }, { self: true }]) {
     assert.equal(button(harness(opts).render(), 'Eliminar miembro: Persona QA'), undefined);
   }
 });
@@ -358,4 +358,118 @@ test('otro administrador primero debe cambiar a miembro; nunca ofrece eliminaci�
   button(h.render(), 'Cambiar rol de Persona QA').props.onPress();
   button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
   assert.deepEqual(h.calls[0], ['cambiarRolMiembro', 'equipo', 'otro', 'MIEMBRO']);
+});
+
+for (const personal of [false, true]) {
+  const tipo = personal ? 'personal' : 'equipo';
+  test(`${tipo}: admin quita otro MIEMBRO con CTA, confirmación, cancelación sin API y refresco`, async () => {
+    const h = harness({ personal });
+    const del = button(h.render(), 'Eliminar miembro: Persona QA');
+    assert.equal(del.props.disabled, false); del.props.onPress();
+    assert.match(text(h.render()), /Persona QA perderá el acceso/);
+    button(h.render(), 'Cancelar gestión de miembro').props.onPress(); assert.equal(h.calls.length, 0);
+    button(h.render(), 'Eliminar miembro: Persona QA').props.onPress();
+    button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+    assert.deepEqual(h.calls, [['quitarMiembro', 'equipo', 'otro']]); assert.equal(h.nav.length, 0);
+    for (const key of ['miembros-espacio', 'espacio', 'espacios', 'proyectos', 'invitaciones'])
+      assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === key), key);
+  });
+  test(`${tipo}: MIEMBRO sale sin acciones sobre otros, cancelación y reset a Inicio`, async () => {
+    const h = harness({ personal, admin: false, adminCount: 1 }); const tree = h.render();
+    for (const label of ['Eliminar miembro: Persona QA', 'Cambiar rol de Persona QA', 'Invitar miembros por correo'])
+      assert.equal(button(tree, label), undefined);
+    assert.equal(button(tree, 'Abandonar espacio').props.disabled, false);
+    button(tree, 'Abandonar espacio').props.onPress();
+    button(h.render(), 'Cancelar gestión de miembro').props.onPress(); assert.equal(h.calls.length, 0);
+    button(h.render(), 'Abandonar espacio').props.onPress();
+    button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+    assert.deepEqual(h.calls, [['salirEspacio', 'equipo']]);
+    assert.deepEqual(h.nav, [{ index: 0, routes: [{ name: 'Principal', params: { screen: 'Inicio' } }] }]);
+    assert.ok(h.invalidations.some(([a, k]) => a === 'remove' && k[0] === 'espacio'));
+    assert.ok(h.invalidations.some(([a, k]) => a === 'reset' && k[0] === 'espacios'));
+  });
+  test(`${tipo}: ADMIN con dos sale; con uno/desconocido no abre ni confirma salida`, async () => {
+    const h = harness({ personal, adminCount: 2 });
+    button(h.render(), 'Abandonar espacio').props.onPress();
+    button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+    await flush();
+    assert.equal(h.calls.length, 1); assert.equal(h.nav[0].routes[0].name, 'Principal');
+    for (const adminCount of [1, null]) {
+      const blocked = harness({ personal, adminCount }); const tree = blocked.render();
+      const leave = button(tree, 'Abandonar espacio'); assert.equal(leave.props.disabled, true);
+      leave.props.onPress(); assert.equal(button(blocked.render(), 'Confirmar gestión de miembro'), undefined);
+      assert.equal(blocked.calls.length, 0);
+    }
+    const changed = harness({ personal, adminCount: 2 });
+    button(changed.render(), 'Abandonar espacio').props.onPress(); const confirm = button(changed.render(), 'Confirmar gestión de miembro');
+    changed.query.totalAdministradores = 1; changed.render(); confirm.props.onPress(); assert.equal(changed.calls.length, 0);
+  });
+  test(`${tipo}: otro ADMIN exige degradar; autodegradación con dos sigue permitida`, async () => {
+    const h = harness({ personal, targetAdmin: true }); const tree = h.render();
+    assert.equal(button(tree, 'Eliminar miembro: Persona QA'), undefined);
+    assert.match(text(tree), /cambia primero su rol a miembro/);
+    button(tree, 'Cambiar rol de Persona QA').props.onPress();
+    button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+    assert.deepEqual(h.calls, [['cambiarRolMiembro', 'equipo', 'otro', 'MIEMBRO']]);
+    const self = harness({ personal, self: true }); button(self.render(), 'Cambiar rol de Persona QA').props.onPress();
+    button(self.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+    assert.deepEqual(self.calls, [['cambiarRolMiembro', 'equipo', 'yo', 'MIEMBRO'], ['revocar']]); assert.equal(self.props.esAdmin, false);
+  });
+  for (const accion of ['Eliminar miembro: Persona QA', 'Abandonar espacio']) {
+    test(`${tipo}: ${accion} descarta confirmación y resultado de sesión antigua`, async () => {
+      const old = harness({ personal }); button(old.render(), accion).props.onPress();
+      const confirm = button(old.render(), 'Confirmar gestión de miembro'); old.expire(); confirm.props.onPress();
+      assert.equal(old.calls.length, 0);
+      const wait = deferred(), h = harness({ personal, request: () => wait.promise });
+      button(h.render(), accion).props.onPress(); button(h.render(), 'Confirmar gestión de miembro').props.onPress();
+      h.expire(); wait.resolve(); await flush();
+      assert.equal(h.calls.length, 1); assert.equal(h.nav.length, 0); assert.equal(h.invalidations.length, 0);
+    });
+  }
+  test(`${tipo}: foco refresca autoridad y directorio, cleanup cierra confirmación sin API`, async () => {
+    const h = harness({ personal }); h.render(); const cleanup = h.focus(); await flush();
+    assert.ok(h.calls.some(([name]) => name === 'refetch'));
+    assert.ok(h.invalidations.some(([a, k]) => a === 'invalidate' && k[0] === 'espacio'));
+    button(h.render(), 'Eliminar miembro: Persona QA').props.onPress(); cleanup();
+    assert.equal(button(h.render(), 'Confirmar gestión de miembro'), undefined);
+    assert.equal(h.calls.some(([name]) => name === 'quitarMiembro'), false);
+  });
+}
+test('errores400 no afirman que personal prohíbe quitar/salir; no quedan guards por tipo en miembros', () => {
+  assert.doesNotMatch(logic.mensajeMiembros(new ApiRequestError(400)), /personal|no puedes salir/i);
+  assert.doesNotMatch(fs.readFileSync('src/components/MiembrosEspacioSection.tsx', 'utf8'), /esPersonal|current\.personal/);
+});
+test('salida personal con cero espacios: reset a Inicio, lista vacía real y Home sin reingreso ni acceso revocado', async () => {
+  const h = harness({ personal: true, admin: false });
+  button(h.render(), 'Abandonar espacio').props.onPress();
+  button(h.render(), 'Confirmar gestión de miembro').props.onPress(); await flush();
+  assert.deepEqual(h.nav, [{ index: 0, routes: [{ name: 'Principal', params: { screen: 'Inicio' } }] }]);
+  const c = new QueryClient({ defaultOptions: { queries: { retry: false } } }); let reads = 0;
+  const observer = new QueryObserver(c, { queryKey: ['espacios', 'lista'], queryFn: async () => {
+    reads++; return { datos: reads === 1 ? [{ id: 'personal', esPersonal: true }] : [], meta: { total: reads === 1 ? 1 : 0 } };
+  } });
+  const unsubscribe = observer.subscribe(() => {}); await observer.refetch();
+  await logic.refrescarTrasMiembro(c, 'personal', () => true, true);
+  const result = observer.getCurrentResult(); assert.equal(result.data.meta.total, 0); assert.equal(reads, 2);
+  const nav = [], queryOptions = [];
+  const Home = load('screens/HomeScreen.tsx', {
+    react: { useState: initial => [initial, () => {}] }, 'react/jsx-runtime': jsx,
+    'react-native': { ...native, Image: 'Image', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' },
+    '@react-navigation/native': { useNavigation: () => ({ navigate: (...args) => nav.push(args) }) },
+    '@tanstack/react-query': { useQuery: options => { queryOptions.push(options); return {}; } },
+    '../auth/AuthContext': { useAuth: () => ({ usuario: { id: 'yo', nombre: 'QA', email: 'qa@example.invalid' } }) },
+    '../api/espacios': { obtenerBandejaTotal: () => assert.fail('No consultar espacio abandonado') },
+    '../theme/colors': { colors: {} }, '../components/TareaFab': { TareaFab: 'TareaFab' },
+    '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
+    '../hooks/useEspacios': { useEspacios: () => ({ espacios: result.data.datos, isSuccess: true, data: { pages: [result.data] } }) },
+    '../../assets/Logo.png': 1, '../components/InvitacionesAcceso': { InvitacionesAcceso: 'InvitacionesAcceso' },
+  }).HomeScreen;
+  const tree = Home(); assert.match(text(tree), /Tus espacios/);
+  assert.ok(button(tree, 'Crear espacio de equipo')); assert.equal(nav.length, 0);
+  assert.equal(nodes(tree).some(n => n.props?.accessibilityLabel === 'Abrir personal'), false);
+  assert.equal(queryOptions[0].enabled, false);
+  const quick = nodes(tree).find(n => n.type === 'TareaFab'); assert.equal(quick.props.deshabilitado, true);
+  quick.props.onPress(); assert.equal(nav.length, 0);
+  unsubscribe(); c.clear();
 });
