@@ -125,6 +125,8 @@ function render(state = {}) {
     '@tanstack/react-query': { useQueryClient: () => ({ removeQueries: q => cache.push(q), setQueryData: (key, value) => cache.push({ key, value }) }) },
     '../auth/AuthContext': { useAuth: () => ({ capturarSesion: () => session, esSesionActual: () => true }) },
     '../lib/NotificacionesController': { NotificacionesController: function() { return controller; } },
+    // Usar el formateador real: el harness omitía su nuevo import y no llegaba a la UI.
+    '../lib/fechas': load('src/lib/fechas.ts'),
     '../theme/colors': { colors: { primary: '#245B4A', secondary: '#DCE9DF', text: '#34413A', background: '#F7F8F5' } },
   });
   const props = { navigation: { goBack: () => actions.push('back'), navigate: (route, params) => actions.push([route, params]) } };
