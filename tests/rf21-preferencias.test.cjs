@@ -144,10 +144,45 @@ test('401 actual se comunica con sello; desmontaje/reactivación invalida lectur
   const actual = matriz(); actual.preferencias[0].push = false; t.get(async () => actual); await t.c.cargar(); old.resolve(matriz()); await pending;
   assert.equal(t.c.getSnapshot().borrador[0].push, false);
 });
-test('UI Perfil conserva RF20, matriz accesible y correo explícitamente no operativo', () => {
+test('UI Perfil muestra solo eventos in-app activos y conserva código RF20 fuera de pantalla', () => {
   const perfil = fs.readFileSync('src/screens/PerfilScreen.tsx', 'utf8'), ui = fs.readFileSync('src/components/PreferenciasNotificaciones.tsx', 'utf8');
-  assert.ok(perfil.includes('<PushControls />') && perfil.includes('<PreferenciasNotificaciones />'));
+  assert.ok(!perfil.includes('<PushControls />') && perfil.includes('<PreferenciasNotificaciones />'));
   assert.ok(ui.includes('accessibilityRole="switch"') && ui.includes('accessibilityState={{ checked: fila[canal], disabled }}'));
-  assert.ok(ui.includes('Los avisos de tareas por correo todavía no están disponibles.'));
+  assert.ok(ui.includes("['TAREA_ASIGNADA', 'COMENTARIO', 'MENCION']"));
+  assert.ok(fs.existsSync('src/components/PushControls.tsx'));
   assert.ok(ui.includes('sello.generation') && ui.includes('return controller.dispose'));
+});
+test('guardar cambio in-app visible no modifica valores de canales y eventos ocultos', async () => {
+  const s = setup(); await s.c.cargar();
+  const before = plain(s.c.getSnapshot().original);
+  s.c.editar('TAREA_ASIGNADA', 'inApp', false);
+  const actual = matriz(); actual.preferencias[0].inApp = false;
+  s.patch(async changes => { assert.deepEqual(plain(changes), [{ tipo: 'TAREA_ASIGNADA', inApp: false }]); return actual; });
+  await s.c.guardar();
+  assert.deepEqual(s.patches(), [[{ tipo: 'TAREA_ASIGNADA', inApp: false }]]);
+  const after = plain(s.c.getSnapshot().original);
+  for (let i = 0; i < before.length; i++) {
+    assert.equal(after[i].correo, before[i].correo); assert.equal(after[i].push, before[i].push);
+    if (i === 1 || i === 2) assert.deepEqual(after[i], before[i]);
+  }
+});
+test('render de preferencias muestra tres eventos y solo in-app, mención obligatoria', () => {
+  const exports = {}, jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+  const snapshot = { fase: 'listo', borrador: matriz().preferencias, original: matriz().preferencias, error: null, mensaje: null };
+  class FakeController { getSnapshot = () => snapshot; subscribe = () => () => {}; activar() {} cargar() {} dispose() {} editar() {} }
+  const react = { useState: init => [init()], useEffect() {}, useSyncExternalStore: (_s, get) => get() };
+  const deps = { react, 'react/jsx-runtime': jsx, 'react-native': { ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', Text: 'Text', View: 'View' },
+    '../auth/AuthContext': { useAuth: () => ({ capturarSesion: () => ({ usuarioId: 'qa', generation: 1, tokenVersion: 1 }), esSesionActual: () => true }) },
+    '../api/tokenStorage': { getToken: () => 'fake' }, '../api/preferenciasNotificaciones': api,
+    '../lib/PreferenciasNotificacionesController': { PreferenciasNotificacionesController: FakeController, cambiosPendientes: () => [] },
+    './ErrorBanner': { ErrorBanner: 'ErrorBanner' }, './PrimaryButton': { PrimaryButton: 'PrimaryButton' } };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/components/PreferenciasNotificaciones.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX } }).outputText,
+    { exports, require: name => { assert.ok(name in deps, name); return deps[name]; } });
+  const outer = exports.PreferenciasNotificaciones(), tree = outer.type(outer.props);
+  const nodes = x => !x || typeof x !== 'object' ? [] : Array.isArray(x) ? x.flatMap(nodes) : [x, ...nodes(x.props?.children)];
+  const switches = nodes(tree).filter(x => x.props?.accessibilityRole === 'switch');
+  assert.equal(switches.length, 3);
+  assert.deepEqual(switches.map(x => x.props.accessibilityLabel), ['Tarea asignada: Dentro de la app', 'Comentario: Dentro de la app', 'Mención: Dentro de la app, obligatorio']);
+  assert.equal(switches[2].props.disabled, true);
+  assert.doesNotMatch(JSON.stringify(tree), /por vencer|vencida|Correo|dispositivo/i);
 });

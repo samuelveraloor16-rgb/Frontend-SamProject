@@ -3,13 +3,15 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
 import type { SelloSesion } from '../auth/SessionController';
 import { getToken } from '../api/tokenStorage';
-import { actualizarPreferenciasNotificaciones, obtenerPreferenciasNotificaciones, CANALES_PREFERENCIA, type TipoPreferencia } from '../api/preferenciasNotificaciones';
+import { actualizarPreferenciasNotificaciones, obtenerPreferenciasNotificaciones, type TipoPreferencia } from '../api/preferenciasNotificaciones';
 import { cambiosPendientes, PreferenciasNotificacionesController } from '../lib/PreferenciasNotificacionesController';
 import { ErrorBanner } from './ErrorBanner';
 import { PrimaryButton } from './PrimaryButton';
 
 const eventos: Record<TipoPreferencia, string> = { TAREA_ASIGNADA: 'Tarea asignada', TAREA_POR_VENCER: 'Tarea por vencer', TAREA_VENCIDA: 'Tarea vencida', COMENTARIO: 'Comentario', MENCION: 'Mención' };
-const canales = { inApp: 'Dentro de la app', correo: 'Correo', push: 'En el dispositivo' };
+// Solo eventos con productor in-app conectado en el entorno actual. La matriz
+// completa sigue en el controlador para no modificar preferencias ocultas.
+const eventosVisibles: readonly TipoPreferencia[] = ['TAREA_ASIGNADA', 'COMENTARIO', 'MENCION'];
 
 export function PreferenciasNotificaciones() {
   const { capturarSesion } = useAuth();
@@ -29,22 +31,21 @@ function PreferenciasSesion({ sello, jwt }: { sello: SelloSesion; jwt: string })
   const dirty = cambiosPendientes(datos.original, datos.borrador).length > 0;
   return <View style={{ marginTop: 28, borderTopWidth: 1, borderColor: '#DCE9DF', paddingTop: 24 }}>
     <Text accessibilityRole="header" style={{ fontFamily: 'Georgia', fontSize: 24, color: '#245B4A', marginBottom: 12 }}>Preferencias de notificaciones</Text>
-    <Text className="text-text mb-4">Elige qué avisos recibir y dónde. Más abajo puedes gestionar tus dispositivos.</Text>
-    <Text className="text-text mb-4">Tus preferencias se guardan. Los avisos de tareas por correo todavía no están disponibles.</Text>
+    <Text className="text-text mb-4">Elige qué avisos ver dentro de la app.</Text>
     <ErrorBanner mensaje={datos.error} />
     {ocupado && <><ActivityIndicator color="#245B4A" /><Text accessibilityLiveRegion="polite" className="text-text">{datos.fase === 'consultando' ? 'Consultando estado…' : 'Cargando preferencias…'}</Text></>}
     {datos.fase === 'error-carga' && <PrimaryButton titulo="Reintentar preferencias" onPress={() => void controller.cargar()} />}
-    {datos.borrador?.map(fila => <View key={fila.tipo} style={{ borderBottomWidth: 1, borderColor: '#DCE9DF', paddingVertical: 14 }}>
+    {datos.borrador?.filter(fila => eventosVisibles.includes(fila.tipo)).map(fila => <View key={fila.tipo} style={{ borderBottomWidth: 1, borderColor: '#DCE9DF', paddingVertical: 14 }}>
       <Text accessibilityRole="header" className="text-primary font-semibold mb-2">{eventos[fila.tipo]}</Text>
-      {CANALES_PREFERENCIA.map(canal => {
-        const obligatorio = fila.tipo === 'MENCION' && canal === 'inApp';
+      {(['inApp'] as const).map(canal => {
+        const obligatorio = fila.tipo === 'MENCION';
         const disabled = obligatorio || datos.fase !== 'listo';
-        return <Pressable key={canal} accessibilityRole="switch" accessibilityLabel={`${eventos[fila.tipo]}: ${canales[canal]}${obligatorio ? ', obligatorio' : ''}`} accessibilityState={{ checked: fila[canal], disabled }} disabled={disabled} onPress={() => controller.editar(fila.tipo, canal, !fila[canal])} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <Text className="text-text" style={{ flex: 1 }}>{canales[canal]}{obligatorio ? ' (obligatorio)' : ''}</Text>
+        return <Pressable key={canal} accessibilityRole="switch" accessibilityLabel={`${eventos[fila.tipo]}: Dentro de la app${obligatorio ? ', obligatorio' : ''}`} accessibilityState={{ checked: fila[canal], disabled }} disabled={disabled} onPress={() => controller.editar(fila.tipo, canal, !fila[canal])} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <Text className="text-text" style={{ flex: 1 }}>Dentro de la app{obligatorio ? ' (obligatorio)' : ''}</Text>
           <Text style={{ color: '#245B4A', backgroundColor: fila[canal] ? '#DCE9DF' : '#F7F8F5', borderColor: '#245B4A', borderWidth: 1, borderRadius: 8, paddingVertical: 5, paddingHorizontal: 10 }}>{fila[canal] ? 'Activado' : 'Desactivado'}</Text>
         </Pressable>;
       })}
-      {datos.fase === 'revisar' && datos.original && <Text className="text-text mt-2">Estado consultado: {CANALES_PREFERENCIA.map(c => `${canales[c]} ${datos.original!.find(f => f.tipo === fila.tipo)![c] ? 'activado' : 'desactivado'}`).join('; ')}.</Text>}
+      {datos.fase === 'revisar' && datos.original && <Text className="text-text mt-2">Estado consultado: Dentro de la app {datos.original.find(f => f.tipo === fila.tipo)?.inApp ? 'activado' : 'desactivado'}.</Text>}
     </View>)}
     {datos.mensaje && <Text accessibilityLiveRegion="polite" className="text-text my-3">{datos.mensaje}</Text>}
     {(datos.fase === 'incierto' || datos.fase === 'consultando') && <PrimaryButton titulo="Consultar estado de preferencias" onPress={() => void controller.cargar()} cargando={datos.fase === 'consultando'} />}
