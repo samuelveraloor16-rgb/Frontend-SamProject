@@ -276,13 +276,14 @@ test('totales inválidos nunca se usan como permiso de retirar administración',
   assert.equal(logic.puedeCederAdministracion(2), true);
 });
 function directoryScreenFixture(request = async () => ({ id: 'equipo', nombre: 'Equipo QA', miRol: 'ADMINISTRADOR' })) {
-  let cursor = 0, current = true, options; const values = [];
+  let cursor = 0, current = true, options; const values = [], refreshed = [], invalidated = [];
   const react = { useCallback: f => f, useState(initial) { const i = cursor++; if (!(i in values)) values[i] = initial; return [values[i], value => { values[i] = value; }]; } };
   const Component = load('screens/MiembrosEspacioScreen.tsx', {
     react, 'react/jsx-runtime': jsx, 'react-native': { ...native, ScrollView: 'ScrollView', RefreshControl: 'RefreshControl' },
     '@react-navigation/native': { useRoute: () => ({ params: { espacioId: 'equipo' } }), useFocusEffect() {} },
-    '@tanstack/react-query': { useQuery: x => { options = x; return { data: { id: 'equipo', nombre: 'Equipo QA', miRol: 'ADMINISTRADOR' },
-      isSuccess: true, isFetchedAfterMount: true, refetch: async () => ({ isSuccess: true }) }; } },
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async x => invalidated.push(plain(x.queryKey)) }),
+      useQuery: x => { options = x; return { data: { id: 'equipo', nombre: 'Equipo QA', miRol: 'ADMINISTRADOR' },
+      isSuccess: true, isFetchedAfterMount: true, refetch: async () => { refreshed.push(true); return { isSuccess: true }; } }; } },
     '../api/espacios': { obtenerEspacio: request }, '../components/ScreenHeader': { ScreenHeader: 'ScreenHeader' },
     '../components/MiembrosEspacioSection': { MiembrosEspacioSection: 'MiembrosEspacioSection' },
     '../components/InvitarMiembroModal': { InvitarModal: 'InvitarModal' },
@@ -290,7 +291,7 @@ function directoryScreenFixture(request = async () => ({ id: 'equipo', nombre: '
     '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => current }) },
     '../lib/miembrosEspacio': logic, '../theme/colors': { colors: { primary: '#245B4A' } },
   }).MiembrosEspacioScreen;
-  return { render: () => { cursor = 0; return Component(); }, options: () => options, expire: () => { current = false; } };
+  return { render: () => { cursor = 0; return Component(); }, options: () => options, refreshed, invalidated, expire: () => { current = false; } };
 }
 test('pantalla dedicada registrada, encabezado Volver y directorio key aislada por sesión', () => {
   const f = directoryScreenFixture(); const tree = f.render();
@@ -326,4 +327,19 @@ test('refetch del directorio no usa meta global2 cacheada para retirar administr
   const tree = h.render(); assert.equal(button(tree, 'Cambiar rol de Persona QA').props.disabled, true);
   assert.equal(button(tree, 'Abandonar espacio').props.disabled, true);
   button(tree, 'Cambiar rol de Persona QA').props.onPress(); button(tree, 'Abandonar espacio').props.onPress(); assert.equal(h.calls.length, 0);
+});
+test('una sola acción Actualizar arriba refresca directorio y permisos; inferior sin botón duplicado', async () => {
+  const f = directoryScreenFixture(), h = harness(); const tree = f.render();
+  const refresh = nodes(tree).filter(n => n.type === 'Pressable' && /Actualizar/.test(n.props.accessibilityLabel ?? ''));
+  assert.equal(refresh.length, 1);
+  assert.equal(button(h.render(), 'Actualizar miembros'), undefined);
+  refresh[0].props.onPress(); await flush(); assert.equal(f.refreshed.length, 1);
+  assert.deepEqual(f.invalidated, [['miembros-espacio', 'equipo']]);
+});
+test('eliminar es primera acción explícita de otro miembro y ocupa ancho disponible sin encogerse', () => {
+  const h = harness(), tree = h.render(), buttons = nodes(tree).filter(n => n.type === 'Pressable');
+  const del = button(tree, 'Eliminar miembro: Persona QA'), role = button(tree, 'Cambiar rol de Persona QA');
+  assert.ok(buttons.indexOf(del) < buttons.indexOf(role));
+  assert.equal(del.props.style.alignSelf, 'stretch'); assert.equal(del.props.style.flexShrink, 0); assert.equal(del.props.style.minHeight, 48);
+  assert.match(text(tree), /Puedes eliminar a otra persona/);
 });

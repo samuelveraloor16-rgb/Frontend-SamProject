@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { obtenerEspacio } from '../api/espacios';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { MiembrosEspacioSection } from '../components/MiembrosEspacioSection';
@@ -16,6 +16,7 @@ import { colors } from '../theme/colors';
 export function MiembrosEspacioScreen() {
   const { params: { espacioId } } = useRoute<RouteProp<RootStackParamList, 'MiembrosEspacio'>>();
   const { sello, vigente } = useSesionInvitaciones();
+  const client = useQueryClient();
   const [modalInvitar, setModalInvitar] = useState(false);
   const [adminBloqueado, setAdminBloqueado] = useState(false);
   const guarda = useGuardaContexto(`${espacioId}:${sello?.usuarioId}:${sello?.generation}:${sello?.tokenVersion}`);
@@ -35,6 +36,7 @@ export function MiembrosEspacioScreen() {
   const actualizar = () => {
     const vista = guarda.capturar();
     if (!vigente()) return;
+    void client.invalidateQueries({ queryKey: ['miembros-espacio', espacioId] });
     void refetch().then(result => { if (vigente() && vista() && result.isSuccess) setAdminBloqueado(false); });
   };
   return <View className="flex-1 bg-background">
@@ -43,9 +45,9 @@ export function MiembrosEspacioScreen() {
       refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={actualizar} tintColor={colors.primary} colors={[colors.primary]} />}>
       {query.isPending && <ActivityIndicator color={colors.primary} />}
       {query.isError && <Text accessibilityLiveRegion="polite" className="mb-3 text-[14px] text-[#8C2F28]">{mensajeMiembros(query.error)}</Text>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Actualizar espacio y permisos" onPress={actualizar}
+      <Pressable accessibilityRole="button" accessibilityLabel="Actualizar miembros" onPress={actualizar}
         disabled={query.isFetching} className="mb-3 min-h-[48px] justify-center">
-        <Text className="font-semibold text-primary">Actualizar espacio y permisos</Text>
+        <Text className="font-semibold text-primary">Actualizar</Text>
       </Pressable>
       {espacio && <MiembrosEspacioSection key={`${espacioId}:${sello?.usuarioId}:${sello?.generation}:${sello?.tokenVersion}`}
         espacioId={espacioId} espacio={espacio} esAdmin={esAdmin}

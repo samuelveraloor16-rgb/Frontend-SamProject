@@ -113,11 +113,23 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
     </Pressable>}
     {query.isPending && <ActivityIndicator color={colors.primary} />}
     {query.isError && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] text-[#8C2F28]">{mensajeMiembros(query.error)}</Text>}
-    {data?.datos.map(miembro => <View key={miembro.usuarioId} className="mt-3 border-t border-secondary pt-3">
+    {!!espacio && <Text className="mt-3 text-[13px] leading-5 text-text">
+      {espacio.esPersonal ? 'En el espacio personal no se pueden eliminar miembros.'
+        : esAdmin ? 'Puedes eliminar a otra persona desde su ficha.' : 'Solo un administrador puede cambiar roles o eliminar miembros.'}
+    </Text>}
+    {data?.datos.map(miembro => <View key={miembro.usuarioId} style={{ alignSelf: 'stretch' }} className="mt-3 border-t border-secondary pt-3">
       <Text className="text-[15px] font-semibold text-text">{miembro.nombre}{miembro.usuarioId === sello?.usuarioId ? ' (tú)' : ''}</Text>
       <Text selectable className="mt-1 text-[13px] text-text">{miembro.email}</Text>
       <Text className="mt-1 text-[13px] text-primary">{roles[miembro.rol]}</Text>
       {esAdmin && <View className="mt-2 gap-y-2">
+        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && <Pressable
+          accessibilityRole="button" accessibilityLabel={`Eliminar miembro: ${miembro.nombre}`}
+          disabled={!permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
+          accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
+          onPress={() => abrir({ tipo: 'quitar', miembro })}
+          style={{ alignSelf: 'stretch', flexShrink: 0, minHeight: 48, borderWidth: 1, borderColor: '#E5B8B3', backgroundColor: '#FAE8E6', borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }}>
+          <Text style={{ color: '#8C2F28', fontSize: 14, fontWeight: '600' }}>Eliminar miembro</Text>
+        </Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel={`Cambiar rol de ${miembro.nombre}`}
           style={{ opacity: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) ? 0.5 : 1 }}
           accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
@@ -126,14 +138,6 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
           className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">{miembro.rol === 'MIEMBRO' ? 'Hacer administrador' : 'Cambiar a miembro'}</Text></Pressable>
         {miembro.usuarioId === sello?.usuarioId && miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin
           && <Text accessibilityLiveRegion="polite" className="text-[13px] leading-5 text-text">{avisoAdministracion(totalAdministradores)}</Text>}
-        {!espacio?.esPersonal && miembro.usuarioId !== sello?.usuarioId && <Pressable
-          accessibilityRole="button" accessibilityLabel={`Eliminar miembro: ${miembro.nombre}`}
-          disabled={!permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin)}
-          accessibilityState={{ disabled: !permitido || bloqueado || (miembro.rol === 'ADMINISTRADOR' && !puedeRetirarAdmin) }}
-          onPress={() => abrir({ tipo: 'quitar', miembro })}
-          style={{ minHeight: 48, borderWidth: 1, borderColor: '#E5B8B3', backgroundColor: '#FAE8E6', borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' }}>
-          <Text style={{ color: '#8C2F28', fontSize: 14, fontWeight: '600' }}>Eliminar miembro</Text>
-        </Pressable>}
       </View>}
     </View>)}
     {data && data.datos.length === 0 && <Text className="mt-3 text-text">No hay miembros en esta página.</Text>}
@@ -143,9 +147,6 @@ export function MiembrosEspacioSection({ espacioId, espacio, esAdmin, onInvitar,
       {data && <Text className="text-[13px] text-text">Página {data.meta.pagina} de {Math.max(1, data.meta.totalPaginas)}</Text>}
       {data && data.meta.pagina < data.meta.totalPaginas && <Pressable accessibilityRole="button" accessibilityLabel="Página siguiente de miembros" disabled={bloqueado}
         onPress={() => setPage(p => p + 1)} className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">Siguiente</Text></Pressable>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Actualizar miembros" disabled={bloqueado}
-        onPress={() => { if (vigente()) { void refetch(); void client.invalidateQueries({ queryKey: ['espacio', espacioId] }); } }}
-        className="min-h-[48px] justify-center"><Text className="font-semibold text-primary">Actualizar</Text></Pressable>
     </View>
     {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-2 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
     {!!espacio && !espacio.esPersonal && <Pressable accessibilityRole="button" accessibilityLabel="Abandonar espacio"
