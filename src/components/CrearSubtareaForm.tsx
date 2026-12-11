@@ -18,7 +18,7 @@ import { getTokenVersion } from '../api/tokenStorage';
 type Props = { tareaId: string; proyectoId: string; espacioId: string; disabled: boolean;
   onInicio: () => (() => void) | null; onAccesoPerdido: () => void };
 type Envio = { tareaId: string; proyectoId: string; espacioId: string; input: CrearSubtareaInput;
-  vigente: () => boolean; terminar: () => void };
+  version: number; vigente: () => boolean; terminar: () => void };
 
 /** Un solo nivel; el padre y el espacio nunca proceden de campos editables. */
 export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, onInicio, onAccesoPerdido }: Props) {
@@ -35,19 +35,31 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
   const [etiquetaPendiente, setEtiquetaPendiente] = useState(false);
   const ocupado = useRef(false);
   const crear = useMutation({
-    mutationFn: (op: Envio) => crearSubtarea(op.tareaId, op.input),
+    mutationFn: async (op: Envio) => {
+      const creada = await crearSubtarea(op.tareaId, op.input);
+      if (!creada?.id || creada.proyectoId !== op.proyectoId || creada.tareaPadreId !== op.tareaId) throw new Error('No se pudo verificar la subtarea creada.');
+      return creada;
+    },
     onSuccess: (_tarea, op) => {
       invalidarClaves(client, clavesInvalidacionTrasEditarTarea(op));
-      if (!op.vigente()) return;
+      if (op.version !== getTokenVersion() || op.tareaId !== tareaId || op.proyectoId !== proyectoId || op.espacioId !== espacioId) return;
+      if (!op.vigente()) {
+        // Volver a la misma pantalla no convierte esta intención confirmada en otra alta.
+        setIncierto(true); setMensaje('Subtarea creada. Actualiza la tarea. Para añadir otra, vuelve a abrir su detalle.'); return;
+      }
       setTitulo(''); setEtiquetas([]); setResponsable(null); setPrioridad('MEDIA'); setFechaLimite(''); setMensaje('Subtarea creada.');
     },
     onError: (error, op) => {
-      if (!op.vigente()) return;
-      if (accesoDenegado(error)) { onAccesoPerdido(); return; }
+      if (op.version !== getTokenVersion() || op.tareaId !== tareaId || op.proyectoId !== proyectoId || op.espacioId !== espacioId) return;
+      // Incluso fuera de foco una respuesta incierta bloquea repetir esa misma intención.
       if (resultadoIncierto(error)) {
         setIncierto(true);
         setMensaje('No se pudo confirmar si se creó. Actualiza la tarea y revisa las subtareas antes de volver a abrir el formulario. No se reenviará automáticamente.');
-      } else setMensaje(mensajeDeError(error));
+        return;
+      }
+      if (!op.vigente()) return;
+      if (accesoDenegado(error)) { onAccesoPerdido(); return; }
+      setMensaje(mensajeDeError(error));
     },
     onSettled: (_data, _error, op) => { ocupado.current = false; op.terminar(); },
   });
@@ -67,7 +79,7 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     const input: CrearSubtareaInput = { titulo: titulo.trim(), etiquetas: [...etiquetas], responsableId: responsable?.id ?? null };
     if (prioridad !== 'MEDIA') input.prioridad = prioridad;
     if (fechaIso) input.fechaLimite = fechaIso;
-    crear.mutate({ tareaId, proyectoId, espacioId, input, vigente, terminar });
+    crear.mutate({ tareaId, proyectoId, espacioId, input, version, vigente, terminar });
   };
   return <View className="mt-4">
     <TextInput accessibilityLabel="Título de la nueva subtarea" value={titulo} onChangeText={setTitulo}

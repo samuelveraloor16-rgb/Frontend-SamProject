@@ -12,7 +12,7 @@ function load(path, deps) {
   return exports;
 }
 function harness() {
-  const slots = [], sent = [], invalid = []; let i = 0, options, alive = true, version = 1, ended = 0, denied = 0, props = {};
+  const slots = [], sent = [], invalid = []; let i = 0, options, alive = true, version = 1, ended = 0, denied = 0, props = {}, answer;
   const react = {
     useState(init) { const n = i++; if (!(n in slots)) slots[n] = typeof init === 'function' ? init() : init; return [slots[n], v => slots[n] = typeof v === 'function' ? v(slots[n]) : v]; },
     useRef(init) { const n = i++; return slots[n] ??= { current: init }; },
@@ -21,7 +21,7 @@ function harness() {
     react, 'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     'react-native': { Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput', View: 'View' },
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: a => invalid.push(a) }), useMutation: o => { options = o; return { isPending: false, mutate: op => sent.push(op) }; } },
-    '../api/tareas': {}, '../api/client': { mensajeDeError: () => 'Validación rechazada' },
+    '../api/tareas': { crearSubtarea: async () => answer }, '../api/client': { mensajeDeError: () => 'Validación rechazada' },
     '../api/tokenStorage': { getTokenVersion: () => version },
     '../lib/accionesProyecto': { accesoDenegado: e => [403,404].includes(e.statusCode), resultadoIncierto: e => !e.statusCode || e.statusCode >= 500,
       clavesInvalidacionTrasEditarTarea: op => [['tarea', op.tareaId], ['progreso', op.proyectoId], ['calendario', op.espacioId]] },
@@ -38,7 +38,7 @@ function harness() {
   const render = () => { i = 0; return C({ tareaId: 't1', proyectoId: 'p1', espacioId: 's1', disabled: false, onInicio: () => () => ended++, onAccesoPerdido: () => denied++, ...props }); };
   const field = label => all(render()).find(x => x.props?.accessibilityLabel === label || x.type === label);
   return { render, field, sent, invalid, get options() { return options; }, selector: () => all(render()).find(x => x.type === 'SelectorEtiquetasTarea'),
-    leave: () => alive = false, session: () => version++, props: v => props = v, ended: () => ended, denied: () => denied };
+    leave: () => alive = false, session: () => version++, props: v => props = v, ended: () => ended, denied: () => denied, answer: v => answer = v };
 }
 test('subtarea envía etiquetas, bloquea doble POST y limpia solo al confirmar; invalida origen', () => {
   const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('  Revisar  ');
@@ -70,7 +70,21 @@ test('sesión/contexto perdido no limpia borrador ni anuncia éxito; caché orig
     const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Borrador'); h.field('Añadir subtarea').props.onPress(); h[reason]();
     h.options.onSuccess({}, h.sent[0]); h.options.onSettled(null,null,h.sent[0]);
     assert.equal(h.field('Título de la nueva subtarea').props.value, 'Borrador'); assert.equal(h.invalid.length,3);
+    if (reason === 'leave') { assert.equal(h.field('Añadir subtarea').props.disabled,true); h.field('Añadir subtarea').props.onPress(); assert.equal(h.sent.length,1); }
   }
+});
+test('subtarea: error incierto fuera de foco no permite duplicar la intención al retornar', () => {
+  const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Paso'); h.field('Añadir subtarea').props.onPress(); h.leave();
+  h.options.onError({ statusCode:503 },h.sent[0]); h.options.onSettled(null,null,h.sent[0]);
+  assert.equal(h.field('Añadir subtarea').props.disabled,true); assert.equal(h.field('Título de la nueva subtarea').props.value,'Paso');
+});
+test('subtarea: HTTP sin identidad/contexto verificable se trata como incierto y conserva borrador', async () => {
+  const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Paso'); h.field('Añadir subtarea').props.onPress();
+  for (const answer of [undefined, { id:'sub',proyectoId:'otro',tareaPadreId:'t1' },{ id:'sub',proyectoId:'p1',tareaPadreId:'otro' }]) {
+    h.answer(answer); await assert.rejects(h.options.mutationFn(h.sent[0]),/No se pudo verificar/);
+  }
+  assert.equal(h.field('Título de la nueva subtarea').props.value,'Paso'); assert.equal(h.invalid.length,0);
+  h.answer({ id:'sub',proyectoId:'p1',tareaPadreId:'t1' }); assert.equal((await h.options.mutationFn(h.sent[0])).id,'sub');
 });
 test('solo lectura bloquea subtarea y etiquetas sin POST', () => {
   const h = harness(); h.props({ disabled: true }); assert.equal(h.field('Título de la nueva subtarea').props.editable, false);

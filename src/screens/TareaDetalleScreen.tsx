@@ -50,6 +50,7 @@ type EdicionTarea = {
   proyectoId: string;
   espacioId?: string;
   cambios: ActualizarTareaInput;
+  version: number;
   vigente: () => boolean;
   terminar: () => void;
 };
@@ -250,7 +251,11 @@ function DetalleContenido({
   };
 
   const guardar = useMutation({
-    mutationFn: (edicion: EdicionTarea) => actualizarTarea(edicion.tareaId, edicion.cambios),
+    mutationFn: async (edicion: EdicionTarea) => {
+      const actualizada = await actualizarTarea(edicion.tareaId, edicion.cambios);
+      if (actualizada?.id !== edicion.tareaId || actualizada.proyectoId !== edicion.proyectoId) throw new Error('No se pudo verificar el guardado.');
+      return actualizada;
+    },
     onSuccess: (tareaActualizada, edicion) => {
       // TanStack puede usar callbacks nuevos: el destino siempre es el capturado al enviar.
       invalidarClaves(queryClient, clavesInvalidacionTrasEditarTarea(edicion));
@@ -260,9 +265,10 @@ function DetalleContenido({
       }
     },
     onError: (error, edicion) => {
+      if (edicion.tareaId !== tareaId || edicion.proyectoId !== tarea.proyectoId || edicion.version !== getTokenVersion()) return;
+      if (resultadoIncierto(error)) { setIncierto(true); return; }
       if (!edicion.vigente()) return;
       if (accesoDenegado(error)) setAccesoPerdido(true);
-      else if (resultadoIncierto(error)) setIncierto(true);
     },
     onSettled: (_data, _error, edicion) => edicion.terminar(),
   });
@@ -464,6 +470,7 @@ function DetalleContenido({
                   // No asociar un proyecto anterior/en carga a la tarea actual.
                   espacioId: proyecto?.id === tarea.proyectoId ? proyecto.espacioId : undefined,
                   cambios,
+                  version,
                   vigente,
                   terminar,
                 });
