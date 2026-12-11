@@ -292,7 +292,8 @@ test('alta contextual obligatoria por proyecto y sin fallback a Bandeja', () => 
   assert.ok(crear.includes("navigation.replace('TareaDetalle', { tareaId: tarea.id })"));
   assert.ok(crear.includes('testID="tarea-crear-titulo"'));
   assert.ok(crear.includes('testID="tarea-crear-guardar"'));
-  assert.ok(crear.includes('etiquetasQuery'));
+  assert.ok(crear.includes('SelectorEtiquetasTarea'));
+  assert.ok(fs.readFileSync('src/components/SelectorEtiquetasTarea.tsx', 'utf8').includes('listarEtiquetasEspacio'));
   assert.ok(!crear.includes('estado:'));
 });
 
@@ -495,7 +496,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea']) {
+    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea', 'SelectorEtiquetasTarea']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;
@@ -531,6 +532,19 @@ function enviarAlta(host) {
   host.id('tarea-crear-guardar').props.onPress();
   return host.mutations[0].enviados.at(-1);
 }
+
+test('alta principal espera la creación de etiqueta y envía la selección confirmada', () => {
+  const h = pantalla('CrearTareaScreen', { proyectoId: 'p1' });
+  h.render(); h.id('tarea-crear-titulo').props.onChangeText('Nueva'); h.render();
+  const guardarAnterior = h.id('tarea-crear-guardar');
+  const selector = h.find(node => node.type === 'SelectorEtiquetasTarea');
+  const terminar = selector.props.onInicio();
+  guardarAnterior.props.onPress(); assert.equal(h.mutations[0].enviados.length, 0);
+  h.render(); assert.equal(h.id('tarea-crear-guardar').props.deshabilitado, true);
+  h.find(node => node.type === 'SelectorEtiquetasTarea').props.onSeleccionar(['etiqueta-1']); terminar();
+  h.render(); h.id('tarea-crear-guardar').props.onPress();
+  assert.deepEqual(plain(h.mutations[0].enviados[0].input.etiquetas), ['etiqueta-1']);
+});
 
 // Solo el flujo consecutivo: dobles de hooks/refs y callbacks, sin Android ni red.
 function escribirRapida(h, titulo) {

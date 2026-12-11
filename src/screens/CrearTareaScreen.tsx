@@ -17,7 +17,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { crearTarea, type CrearTareaInput } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
-import { listarEtiquetasEspacio } from '../api/etiquetas';
+import { SelectorEtiquetasTarea } from '../components/SelectorEtiquetasTarea';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
@@ -80,19 +80,15 @@ export function CrearTareaScreen() {
   /** El proyecto es el contexto de la intención: otro proyecto no hereda callbacks. */
   const guardaContexto = useGuardaContexto(proyectoId);
 
-  const etiquetasQuery = useQuery({
-    queryKey: ['etiquetas', espacioId],
-    enabled: !!espacioId,
-    queryFn: () => listarEtiquetasEspacio(espacioId!),
-  });
-  const etiquetas = etiquetasQuery.data?.datos ?? [];
-
   const [titulo, setTitulo] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [prioridad, setPrioridad] = useState<PrioridadTarea>('MEDIA');
   const [responsableId, setResponsableId] = useState<string | undefined>();
   const [fechaLimite, setFechaLimite] = useState('');
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>([]);
+  const etiquetaEnvio = useRef<object | null>(null);
+  const tareaEnvio = useRef<object | null>(null);
+  const [etiquetaPendiente, setEtiquetaPendiente] = useState(false);
   const [picker, setPicker] = useState<'prioridad' | 'responsable' | null>(null);
   const [tocadoTitulo, setTocadoTitulo] = useState(false);
   const [resultadoSinConfirmar, setResultadoSinConfirmar] = useState(false);
@@ -121,6 +117,7 @@ export function CrearTareaScreen() {
     setDescripcion('');
     setResponsableId(undefined);
     setEtiquetaIds([]);
+    setEtiquetaPendiente(false);
     setPicker(null);
   };
 
@@ -163,7 +160,7 @@ export function CrearTareaScreen() {
   }, [proyecto, archivado]);
 
   const crear = useMutation({
-    mutationFn: ({ proyectoId, input }: { proyectoId: string; input: CrearTareaInput; espacioId?: string; vigente: () => boolean }) => crearTarea(proyectoId, input),
+    mutationFn: ({ proyectoId, input }: { proyectoId: string; input: CrearTareaInput; espacioId?: string; vigente: () => boolean; token: object }) => crearTarea(proyectoId, input),
     onSuccess: (tarea, operacion) => {
       // El backend ya creó la tarea: la caché se refresca aunque la pantalla
       // ya no esté vigente.
@@ -176,6 +173,7 @@ export function CrearTareaScreen() {
       navigation.replace('TareaDetalle', { tareaId: tarea.id });
     },
     onError: (error, operacion) => {
+      if (tareaEnvio.current === operacion.token) tareaEnvio.current = null;
       if (accesoDenegado(error)) {
         reconciliarAccesoPerdido(operacion.proyectoId, operacion.espacioId, operacion.vigente);
         return;
@@ -187,6 +185,11 @@ export function CrearTareaScreen() {
   });
   const { reset: resetCrear } = crear;
   useEffect(() => resetCrear(), [proyectoId, resetCrear]);
+  useEffect(() => {
+    etiquetaEnvio.current = null;
+    tareaEnvio.current = null;
+    return () => { etiquetaEnvio.current = null; tareaEnvio.current = null; };
+  }, [proyectoId]);
 
   const fechaTexto = fechaLimite.trim();
   const fechaInvalida = fechaTexto !== '' && entradaAIso(fechaTexto) === null;
@@ -199,16 +202,13 @@ export function CrearTareaScreen() {
     proyectoQuery.isSuccess &&
     !proyectoQuery.isError &&
     !sinAcceso &&
+    !etiquetaPendiente &&
     validarTituloTarea(titulo) === null &&
     !fechaInvalida &&
     !resultadoSinConfirmar;
 
   const miembros = proyecto?.miembros ?? [];
   const responsable = miembros.find((m) => m.id === responsableId);
-
-  const toggleEtiqueta = (id: string) => {
-    setEtiquetaIds((prev) => (prev.includes(id) ? prev.filter((e) => e !== id) : [...prev, id]));
-  };
 
   /**
    * Al cerrar un selector se devuelve el foco accesible al control de origen:
@@ -226,7 +226,7 @@ export function CrearTareaScreen() {
   };
 
   const enviar = () => {
-    if (!puedeCrear) return;
+    if (!puedeCrear || etiquetaEnvio.current) return;
     const { input } = construirCrearTareaInput({
       titulo,
       descripcion,
@@ -236,7 +236,7 @@ export function CrearTareaScreen() {
       etiquetaIds,
     });
     if (!input) return;
-    guardaEnvio.intentar(() => crear.mutate({ proyectoId, input, espacioId, vigente: guardaContexto.capturar() }));
+    guardaEnvio.intentar(() => { const token = {}; tareaEnvio.current = token; crear.mutate({ proyectoId, input, espacioId, vigente: guardaContexto.capturar(), token }); });
   };
 
   if (proyectoQuery.isLoading) {
@@ -418,60 +418,23 @@ export function CrearTareaScreen() {
               disabled={crear.isPending || resultadoSinConfirmar || sinAcceso || archivado}
             />
 
-            <Text className="mb-1.5 text-[13px] font-semibold text-text">Etiquetas (opcional)</Text>
-            {etiquetasQuery.isLoading ? (
-              <ActivityIndicator className="mb-4 self-start" color={colors.primary} />
-            ) : etiquetasQuery.isError ? (
-              <View className="mb-4">
-                <Text className="text-[13px] leading-5 text-[#8C2F28]">
-                  No pudimos cargar las etiquetas. {mensajeDeError(etiquetasQuery.error)}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void etiquetasQuery.refetch()}
-                  className="mt-2 self-start rounded-full border border-[#8C2F28] px-4 py-2"
-                >
-                  <Text className="text-[13px] font-semibold text-[#8C2F28]">Reintentar</Text>
-                </Pressable>
-              </View>
-            ) : etiquetas.length === 0 ? (
-              <Text className="mb-4 text-[13px] text-text opacity-60">
-                Este espacio aún no tiene etiquetas.
-              </Text>
-            ) : (
-              <View className="mb-4 flex-row flex-wrap gap-2">
-                {etiquetas.map((etiqueta) => {
-                  const seleccionada = etiquetaIds.includes(etiqueta.id);
-                  return (
-                    <Pressable
-                      key={etiqueta.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: seleccionada }}
-                      accessibilityLabel={`Etiqueta ${etiqueta.nombre}`}
-                      onPress={() => toggleEtiqueta(etiqueta.id)}
-                      className={`min-h-[48px] flex-row items-center gap-1.5 rounded-full border px-3 py-2 ${
-                        seleccionada ? 'border-primary bg-primary' : 'border-secondary bg-white'
-                      }`}
-                    >
-                      <View
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: etiqueta.color }}
-                      />
-                      <Text
-                        className={`text-[13px] font-semibold ${
-                          seleccionada ? 'text-[#F7F8F5]' : 'text-text'
-                        }`}
-                      >
-                        {etiqueta.nombre}
-                      </Text>
-                      {seleccionada ? (
-                        <Ionicons name="checkmark" size={13} color="#F7F8F5" />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
+            {espacioId && proyectoQuery.isSuccess && !proyectoQuery.isError ? (
+              <SelectorEtiquetasTarea key={`${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}
+                seleccionadas={etiquetaIds} onSeleccionar={setEtiquetaIds}
+                disabled={crear.isPending || etiquetaPendiente || resultadoSinConfirmar || sinAcceso}
+                onAccesoPerdido={() => reconciliarAccesoPerdido(proyectoId, espacioId, () => true)}
+                onInicio={() => {
+                  if (tareaEnvio.current || etiquetaEnvio.current) return null;
+                  const token = {};
+                  etiquetaEnvio.current = token;
+                  setEtiquetaPendiente(true);
+                  return () => {
+                    if (etiquetaEnvio.current !== token) return;
+                    etiquetaEnvio.current = null;
+                    setEtiquetaPendiente(false);
+                  };
+                }} />
+            ) : null}
 
             <ErrorBanner
               mensaje={crear.isError ? mensajeErrorEscritura(crear.error, mensajeDeError(crear.error)) : null}
