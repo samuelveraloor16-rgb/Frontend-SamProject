@@ -1,0 +1,121 @@
+# RF originales: cotejo cliente e historial/reportes
+
+11 diciembre 2026. Cotejo acotado, **no auditoría exhaustiva ni aprobación**.
+Toda QA física Android/iOS aplazada hasta completar RF originales. RF07 y
+aceptaciones anteriores permanecen abiertos; no impiden este avance autorizado.
+
+Fuentes: AGENTS raíz/cliente, DERCAS DOCX (`word/document.xml`), adicendum1.2,
+CONTRATO_API §15/16.6, tablero, Engram162/154 completos, código cliente e informe
+Backend `RF_ORIGINALES_HISTORIAL_REPORTES_2026-12-11.md`. DESIGN.md no existe;
+skill frontend-design aplicada con componentes y paleta institucional existentes.
+
+## Matriz cliente (no cierre global de RF)
+
+Completo = recorrido implementado observado en código/pruebas existentes;
+parcial = falta funcionalidad o evidencia operativa; pendiente = superficie no
+implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
+
+| RF | Estado cliente | Evidencia/límite principal |
+|---|---|---|
+| 01 | Completo técnico | RegistroScreen; generación de espacio corresponde al backend. |
+| 02 | Completo técnico | Login/AuthContext, salida e invalidación servidor; sin revalidación real aquí. |
+| 03 | Parcial | Recuperación/restablecimiento existentes; entrega SMTP real pendiente. |
+| 04 | Completo técnico | Perfil nombre/foto/contraseña; QA física aplazada. No modificado. |
+| 05 | Completo técnico | Inicio/espacio personal/Bandeja backend; sin creación nueva aquí. |
+| 06 | Completo técnico | Espacios e invitaciones internas aceptar/rechazar; no modificado. |
+| 07 | Completo técnico, aprobación abierta | Directorio/roles/quitar/salir existentes; QA física aplazada. |
+| 08 | Parcial global | Flag por espacio y gates; ocultación en todos los clientes no acreditada. IA pausada. |
+| 09 | Completo técnico | Crear/editar/archivar/desarchivar/eliminar con confirmación. |
+| 10 | Parcial | Nombre/descripción/fechas editables; ficha/selección de miembros de proyecto no completa. No confundir con directorio del espacio. |
+| 11 | Completo técnico cliente | Progreso presentado desde servidor; no certifica igualdad tres superficies. |
+| 12 | Completo técnico formularios | Tareas/subtareas, responsable del espacio, etiquetas, prioridad/fecha. Presentación de cada atributo en todas las vistas no revalidada aquí. |
+| 13 | Completo técnico | Captura de un campo a Bandeja y mover familia; pruebas de dos toques previas, sin nueva QA física. |
+| 14 | Completo técnico | Mutación estado, invalidación y lista/Kanban/progreso existentes. |
+| 15 | Completo técnico cliente | Vencida del backend destacada, no estado editable. |
+| 16 | Completo técnico | Lista/filtros/búsqueda existentes. |
+| 17 | Completo técnico | Kanban y arrastre existentes; gesto físico diferido. |
+| 18 | Completo técnico | Mes/semana y abrir tarea existentes; QA física diferida, no cambios aquí. |
+| 19 | Completo técnico | Comentarios/menciones existentes; no nueva entrega a dispositivo acreditada. |
+| 20 | Parcial | Registro push/outbox existentes; envío operativo y app cerrada Android/iOS pendientes. |
+| 21 | Parcial | Bandeja interna; canales externos/preferencias ocultos por disponibilidad operativa. SMTP/recordatorios pendientes. |
+| 22 | Parcial global | Panel con métricas/gráficas servidor; igualdad móvil/IA/AdminWeb no certificada. Ritmo público no disponible. |
+| 23 | Completo técnico cliente | Descarga binaria PDF/CSV, compartir, cancelar, errores y temporales existentes; regresiones nuevas pasan, sin hoja nativa real. |
+| 24 | Parcial | Chat por proyecto; entrada por espacio no acreditada. IA no modificada. |
+| 25 | Parcial global | Presentación de herramientas existente; cobertura/igualdad general no certificada, IA pausada. |
+| 26 | Completo técnico frontera cliente | Chat solo consulta; no revalidación del proveedor aquí. |
+| 27 | Parcial global | Historial de sesión existente; un test429 pendiente en archivo IA excluido. |
+| 28 | Parcial global | Mensajes de insuficiencia existentes; estimación pública/cobertura histórica no acreditada. |
+| 29 | Parcial AdminWeb | Login/JWT/lista filtrada ADMIN; restricción completa detalle/403 no certificada. Web pausada. |
+| 30 | Pendiente AdminWeb | No hay gestión real miembros/roles en consola por espacio. Móvil no la sustituye. |
+| 31 | Parcial AdminWeb | Lista/progreso existentes; pendientes/vencidas/ritmo/coherencia completos no entregados. |
+| 32 | Pendiente AdminWeb | Configuración/límites del asistente sin interfaz real por espacio acreditada. |
+| 33 | Pendiente AdminWeb | Sin descarga de reportes real por espacio; demos/operación global no cuentan. |
+| 34 | Pendiente AdminWeb | Sin lector real por espacio; historial móvil Fase3 no sustituye este RF. |
+
+Historial móvil no tiene RF numerado propio: corresponde al orden Fase3.
+Adjuntos siguen pendientes; sin storage/scanner/endpoints operativos no se añadió
+una interfaz ficticia ni se activaron cargas. No se intervino Fase5.
+
+## Brecha real implementada
+
+No existían cliente API ni pantalla de actividad móvil. Ahora Proyecto y
+TareaDetalle abren `Historial`, ruta autenticada de solo lectura. GET exclusivo
+`/proyectos/:id/historial` o `/tareas/:id/historial`, límite20 fijo, cursor opaco
+sin interpretar, sesión/recurso separados, transporte cancelable. TanStack
+descarta la caché al desmontar por pérdida de foco; volver consulta desde el
+principio. Actualizar/pull-to-refresh reinician corte y páginas; invalidación de
+consulta activa reconsulta secuencialmente con el nuevo cursor servidor.
+
+Lista cronológica en orden servidor, fecha local mediante utilidad existente,
+acción/campos/estados traducidos por allowlist. Actor solo Usuario, Usuario no
+disponible o Sistema, nunca nombres inventados, UUID visible ni snapshots
+sensibles. Movimiento no muestra IDs de proyectos. Sin contenido JSON arbitrario.
+Vacío, carga,400(cursor inválido→actualizar),401/403/404(retira datos y acceso),
+429 y503 con mensajes seguros. Archivados conservan lectura, sin botones write.
+No se calculan métricas ni se implementa consulta de recursos eliminados.
+
+**Límite operativo:** Backend informa que el launcher no provisiona
+`HISTORIAL_CURSOR_SECRET`. Requiere configuración independiente servidor por el
+responsable operativo. Sin fallback JWT/clave cliente. No se afirma historial
+usable en API3007 ni503 real observado: no se ejecutó GET autenticado allí.
+
+## Reportes conservados, sin reimplementación
+
+`ReportesProyecto`, `api/reportes`, `ReporteController`, `ReportesTemporales` y
+`expoReportes` ya implementan RF23. GET PDF/CSV sin query ni recálculo; bytes
+servidor con límites/headers; cancelación; guardas de sesión/proyecto; compartir
+mediante Expo58; cuotas y limpieza limitada a archivos propios. La hoja devuelve
+Promise<void>, no prueba guardado/compartido; se conserva el mensaje honesto y la
+retención de archivos ofrecidos. No se modificó código de reportes ni dependencias.
+Docs Expo58 y Sharing58 consultadas, APIs existentes conservadas.
+
+## Verificaciones de este turno
+
+- 10 pruebas nuevas `tests/historial-lectura.test.cjs`: API TypeScript real y
+  QueryClient/InfiniteQueryObserver reales con **fetch simulado**, paginación,
+  UTC, scope/caché/foco, invalidación/reset, cancelación/sesión, errores y
+  presentación. Componentes RN invocados con hooks/hosts simulados; no renderer
+  nativo ni GUI, Nest/JWT/Prisma/SQL nuevos.
+- 117/117 focales/regresión antes de dos pruebas finales de lifecycle añadidas;
+  suite final completa **958/959**, incluyendo las10 nuevas y27 de reportes/
+  temporales. Único fallo: `rf27-http-origin-race.test.cjs`, «error429 conserva
+  normalización y no cierra Auth», también documentado en tablero antes del
+  turno; no se tocó IA para repararlo. No suite global totalmente verde.
+- Primer global tuvo dos fallos (incluía RF19 por ubicación del botón en chequeo
+  estático). Se reubicó entrada de historial después de comentarios, conservando
+  aserciones RF19; siguiente global958/959. Primer typecheck y lint detectaron
+  null de ListEmptyComponent y setState directo en effect, corregidos.
+- `npm run typecheck`, `npx eslint src`, `git diff --check`: PASS.
+  `npm run lint` global falla11errores en siete scripts `.artifacts` ajenos
+  (Buffer/__dirname no-undef), no en src. No se modificaron esos artefactos.
+- API LAN GETespacios sin JWT401; Metro manifestSDK58/bundle200 con módulos
+  HistorialScreen/presentarRegistro. No prueba de Android/iOS ni sesión real.
+- Backend21528/PG13440/Metro20348 preservados. Sin listeners5173/8443. Sin escrituras
+  en DBreal/QA, reinicios, nuevas cuentas, IA, web global, push ni docs/orquestación.
+
+Expo Go `exp://192.168.11.110:8081`; QR existente
+`.artifacts/metro-20261211-restart/expo-go-192.168.11.110.png`.
+API `http://192.168.11.110:3007/api/v1` (LANdesarrollo; HTTPSproductivo pendiente).
+
+Contrato y marca respetados. Commits locales selectivos, sin push. Todas las
+aprobaciones y QA físicas previas siguen abiertas.
