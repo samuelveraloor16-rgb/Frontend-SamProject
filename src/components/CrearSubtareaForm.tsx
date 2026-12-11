@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { crearSubtarea, type CrearSubtareaInput } from '../api/tareas';
 import { mensajeDeError } from '../api/client';
 import { SelectorEtiquetasTarea } from './SelectorEtiquetasTarea';
+import { SelectorResponsableTarea } from './SelectorResponsableTarea';
+import type { Tarea } from '../api/types';
 import { accesoDenegado, clavesInvalidacionTrasEditarTarea, resultadoIncierto } from '../lib/accionesProyecto';
 import { invalidarClaves } from '../lib/cacheTareas';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
@@ -20,6 +22,7 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
   const contexto = useGuardaContexto(`${tareaId}:${proyectoId}:${espacioId}`);
   const [titulo, setTitulo] = useState('');
   const [etiquetas, setEtiquetas] = useState<string[]>([]);
+  const [responsable, setResponsable] = useState<Tarea['responsable']>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [incierto, setIncierto] = useState(false);
   const [etiquetaPendiente, setEtiquetaPendiente] = useState(false);
@@ -29,7 +32,7 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     onSuccess: (_tarea, op) => {
       invalidarClaves(client, clavesInvalidacionTrasEditarTarea(op));
       if (!op.vigente()) return;
-      setTitulo(''); setEtiquetas([]); setMensaje('Subtarea creada.');
+      setTitulo(''); setEtiquetas([]); setResponsable(null); setMensaje('Subtarea creada.');
     },
     onError: (error, op) => {
       if (!op.vigente()) return;
@@ -52,12 +55,14 @@ export function CrearSubtareaForm({ tareaId, proyectoId, espacioId, disabled, on
     const terminar = onInicio();
     if (!terminar) return;
     ocupado.current = true; setMensaje(null);
-    crear.mutate({ tareaId, proyectoId, espacioId, input: { titulo: titulo.trim(), etiquetas: [...etiquetas] }, vigente, terminar });
+    crear.mutate({ tareaId, proyectoId, espacioId, input: { titulo: titulo.trim(), etiquetas: [...etiquetas], responsableId: responsable?.id ?? null }, vigente, terminar });
   };
   return <View className="mt-4">
     <TextInput accessibilityLabel="Título de la nueva subtarea" value={titulo} onChangeText={setTitulo}
       editable={!bloqueado} maxLength={200} placeholder="Añadir subtarea…" placeholderTextColor="#8A968E"
       className="mb-3 min-h-[48px] rounded-xl border border-secondary bg-background px-4 text-[15px] text-text" />
+    <SelectorResponsableTarea key={`${tareaId}:${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}
+      valor={responsable} onSeleccionar={setResponsable} disabled={bloqueado} />
     <SelectorEtiquetasTarea key={`${tareaId}:${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}
       seleccionadas={etiquetas} onSeleccionar={setEtiquetas} disabled={bloqueado} onAccesoPerdido={onAccesoPerdido}
       onInicio={() => {

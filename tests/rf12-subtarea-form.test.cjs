@@ -28,17 +28,18 @@ function harness() {
     '../lib/cacheTareas': { invalidarClaves: (_client, keys) => invalid.push(...plain(keys)) },
     '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => alive }) },
     './SelectorEtiquetasTarea': { SelectorEtiquetasTarea: 'SelectorEtiquetasTarea' },
+    './SelectorResponsableTarea': { SelectorResponsableTarea: 'SelectorResponsableTarea' },
   }).CrearSubtareaForm;
   function all(x) { return !x || typeof x !== 'object' ? [] : [x, ...Object.values(x).flatMap(all)]; }
   const render = () => { i = 0; return C({ tareaId: 't1', proyectoId: 'p1', espacioId: 's1', disabled: false, onInicio: () => () => ended++, onAccesoPerdido: () => denied++, ...props }); };
-  const field = label => all(render()).find(x => x.props?.accessibilityLabel === label);
+  const field = label => all(render()).find(x => x.props?.accessibilityLabel === label || x.type === label);
   return { render, field, sent, invalid, get options() { return options; }, selector: () => all(render()).find(x => x.type === 'SelectorEtiquetasTarea'),
     leave: () => alive = false, session: () => version++, props: v => props = v, ended: () => ended, denied: () => denied };
 }
 test('subtarea envía etiquetas, bloquea doble POST y limpia solo al confirmar; invalida origen', () => {
   const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('  Revisar  ');
   h.selector().props.onSeleccionar(['e2']); const send = h.field('Añadir subtarea').props.onPress; send(); send();
-  assert.equal(h.sent.length, 1); assert.deepEqual(plain(h.sent[0].input), { titulo: 'Revisar', etiquetas: ['e2'] });
+  assert.equal(h.sent.length, 1); assert.deepEqual(plain(h.sent[0].input), { titulo: 'Revisar', etiquetas: ['e2'], responsableId: null });
   assert.equal(h.field('Título de la nueva subtarea').props.value, '  Revisar  ');
   assert.equal(h.invalid.length, 0);
   h.options.onSuccess({}, h.sent[0]); h.options.onSettled(null, null, h.sent[0]);
@@ -70,4 +71,11 @@ test('sesión/contexto perdido no limpia borrador ni anuncia éxito; caché orig
 test('solo lectura bloquea subtarea y etiquetas sin POST', () => {
   const h = harness(); h.props({ disabled: true }); assert.equal(h.field('Título de la nueva subtarea').props.editable, false);
   assert.equal(h.selector().props.disabled, true); h.field('Añadir subtarea').props.onPress(); assert.equal(h.sent.length,0);
+});
+test('subtarea nueva permite miembro del espacio y conserva su nombre; lo limpia al confirmar', () => {
+  const h = harness(); h.field('Título de la nueva subtarea').props.onChangeText('Paso');
+  h.field('SelectorResponsableTarea').props.onSeleccionar({ id:'u2',nombre:'Nombre elegido',email:'e@invalid.test' });
+  assert.equal(h.field('SelectorResponsableTarea').props.valor.nombre,'Nombre elegido');
+  h.field('Añadir subtarea').props.onPress(); assert.equal(h.sent[0].input.responsableId,'u2');
+  h.options.onSuccess({},h.sent[0]); assert.equal(h.field('SelectorResponsableTarea').props.valor,null);
 });

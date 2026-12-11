@@ -24,7 +24,7 @@ import { obtenerProyecto } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
-import type { EstadoTarea, PrioridadTarea, Proyecto, TareaDetalle } from '../api/types';
+import type { EstadoTarea, PrioridadTarea, Proyecto, Tarea, TareaDetalle } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { FormField } from '../components/FormField';
 import { FechaLimiteField } from '../components/FechaLimiteField';
@@ -39,6 +39,7 @@ import { invalidarClaves } from '../lib/cacheTareas';
 import { MoverTarea } from '../components/MoverTarea';
 import { SelectorEtiquetasTarea } from '../components/SelectorEtiquetasTarea';
 import { CrearSubtareaForm } from '../components/CrearSubtareaForm';
+import { SelectorResponsableTarea } from '../components/SelectorResponsableTarea';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { getTokenVersion } from '../api/tokenStorage';
 
@@ -194,9 +195,10 @@ function DetalleContenido({
   const [fechaLimite, setFechaLimite] = useState(
     tarea.fechaLimite ? isoAEntrada(tarea.fechaLimite) : '',
   );
-  const [responsableId, setResponsableId] = useState<string | undefined>(tarea.responsable?.id);
+  const [responsable, setResponsable] = useState<Tarea['responsable']>(tarea.responsable);
+  const responsableId = responsable?.id;
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>(tarea.etiquetas.map((e) => e.id));
-  const [picker, setPicker] = useState<'estado' | 'prioridad' | 'responsable' | null>(null);
+  const [picker, setPicker] = useState<'estado' | 'prioridad' | null>(null);
   const [errorTitulo, setErrorTitulo] = useState<string | null>(null);
   const [guardadoVisible, setGuardadoVisible] = useState(false);
 
@@ -206,7 +208,6 @@ function DetalleContenido({
     return () => clearTimeout(t);
   }, [guardadoVisible]);
 
-  const miembros = useMemo(() => proyecto?.miembros ?? [], [proyecto]);
   const fechaInvalida = fechaLimite.trim() !== '' && entradaAIso(fechaLimite) === null;
 
   /** Solo los campos modificados viajan en el PATCH (contrato §4). */
@@ -318,7 +319,6 @@ function DetalleContenido({
 
   const subtareas = tarea.subtareasDetalle ?? [];
   const esSubtarea = tarea.tareaPadreId != null;
-  const responsableActual = miembros.find((m) => m.id === responsableId);
 
   return (
     <KeyboardAvoidingView
@@ -431,29 +431,8 @@ function DetalleContenido({
             </Text>
           ) : null}
 
-          <Text className="mb-1.5 text-[13px] font-semibold text-text">Responsable</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cambiar responsable"
-            disabled={bloqueado}
-            onPress={() => setPicker('responsable')}
-            className="mb-4 min-h-[52px] flex-row items-center justify-between rounded-xl border border-[#D5DFD8] bg-white px-4 py-3 active:bg-secondary"
-          >
-            {responsableActual ? (
-              <View className="flex-1 pr-3">
-                <Text className="text-[15px] text-text">{responsableActual.nombre}</Text>
-                <Text className="text-[12px] text-text opacity-60">{responsableActual.email}</Text>
-              </View>
-            ) : responsableId && tarea.responsable ? (
-              <View className="flex-1 pr-3">
-                <Text className="text-[15px] text-text">{tarea.responsable.nombre}</Text>
-                <Text className="text-[12px] text-text opacity-60">{tarea.responsable.email}</Text>
-              </View>
-            ) : (
-              <Text className="flex-1 text-[15px] text-text opacity-60">Sin responsable</Text>
-            )}
-            <Ionicons name="chevron-down" size={18} color="#8A968E" />
-          </Pressable>
+          {proyecto ? <SelectorResponsableTarea key={`${tareaId}:${proyecto.espacioId}`} proyectoId={tarea.proyectoId}
+            espacioId={proyecto.espacioId} valor={responsable} onSeleccionar={setResponsable} disabled={bloqueado} /> : null}
 
           {proyecto ? <SelectorEtiquetasTarea key={`${tareaId}:${proyecto.espacioId}`} proyectoId={tarea.proyectoId}
             espacioId={proyecto.espacioId} seleccionadas={etiquetaIds} actuales={tarea.etiquetas}
@@ -549,7 +528,8 @@ function DetalleContenido({
                           color={hecha ? colors.primary : sub.vencida ? '#B3261E' : '#8A968E'}
                         />
                       </Pressable>
-                      <View className="flex-1">
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Abrir subtarea ${sub.titulo}`}
+                        onPress={() => navigation.push('TareaDetalle', { tareaId: sub.id })} className="flex-1">
                         <Text
                           numberOfLines={2}
                           className={`text-[14px] leading-5 ${
@@ -568,7 +548,8 @@ function DetalleContenido({
                             {formatFechaCorta(sub.fechaLimite)}
                           </Text>
                         ) : null}
-                      </View>
+                        {sub.responsable ? <Text className="mt-1 text-[12px] text-text">Responsable: {sub.responsable.nombre}</Text> : null}
+                      </Pressable>
                       {!soloLectura ? (
                         <Pressable
                           accessibilityRole="button"
@@ -663,15 +644,6 @@ function DetalleContenido({
         onSeleccionar={(p) => p && setPrioridad(p)}
         onCerrar={() => setPicker(null)}
         mostrarLimpiar={false}
-      />
-      <PickerModal<string>
-        visible={picker === 'responsable'}
-        titulo="Responsable"
-        opciones={miembros.map((m) => ({ valor: m.id, etiqueta: m.nombre, detalle: m.email }))}
-        valor={responsableId}
-        onSeleccionar={setResponsableId}
-        onCerrar={() => setPicker(null)}
-        limpiarEtiqueta="Sin responsable"
       />
     </KeyboardAvoidingView>
   );

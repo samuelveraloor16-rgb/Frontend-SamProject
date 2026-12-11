@@ -20,15 +20,17 @@ import { listarBandeja, obtenerEspacio } from '../api/espacios';
 import { listarTareasProyecto, cambiarEstadoTarea } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
 import { mensajeDeError } from '../api/client';
+import { getTokenVersion } from '../api/tokenStorage';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
-import type { EstadoTarea, PrioridadTarea, TareaFiltros } from '../api/types';
+import type { EstadoTarea, PrioridadTarea, Tarea, TareaFiltros } from '../api/types';
 import { ScreenHeader } from './ScreenHeader';
 import { TareaGrupo, SubtareasSinPadre } from './TareaGrupo';
 import { organizarTareas } from '../lib/jerarquiaTareas';
 import { EmptyState } from './EmptyState';
 import { PickerModal } from './PickerModal';
 import { CapturaBandeja } from './CapturaBandeja';
+import { SelectorResponsableTarea } from './SelectorResponsableTarea';
 import { PRIORIDAD_ORDEN } from './PrioridadBadge';
 import { accesoDenegado, MENSAJE_ACCESO_PROYECTO } from '../lib/accionesProyecto';
 
@@ -68,15 +70,24 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
 
   const [estado, setEstado] = useState<EstadoTarea | undefined>();
   const [prioridad, setPrioridad] = useState<PrioridadTarea | undefined>();
-  const [responsableId, setResponsableId] = useState<string | undefined>();
+  const [responsableSeleccionado, setResponsableSeleccionado] = useState<Tarea['responsable']>(null);
+  const responsableId = responsableSeleccionado?.id;
   const [vencidas, setVencidas] = useState(false);
   const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
   const [orden, setOrden] = useState<OrdenValor>('creadoEn');
   const [direccion, setDireccion] = useState<'asc' | 'desc'>('desc');
 
-  const [picker, setPicker] = useState<'estado' | 'prioridad' | 'responsable' | 'orden' | null>(null);
+  const [picker, setPicker] = useState<'estado' | 'prioridad' | 'orden' | null>(null);
   const [espacioRevocado, setEspacioRevocado] = useState<string | null>(null);
+  const scopeKey = modo === 'proyecto' ? `proyecto:${proyectoId}` : `bandeja:${espacioId}`;
+  const contexto = `${getTokenVersion()}:${scopeKey}`;
+  const [contextoAnterior, setContextoAnterior] = useState(contexto);
+  if (contextoAnterior !== contexto) {
+    setContextoAnterior(contexto); setResponsableSeleccionado(null); setPicker(null);
+    setEstado(undefined); setPrioridad(undefined); setVencidas(false); setQInput(''); setQ('');
+    setOrden('creadoEn'); setDireccion('desc');
+  }
 
   // Búsqueda con debounce para no lanzar una petición por tecla.
   useEffect(() => {
@@ -104,8 +115,6 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
     [estado, prioridad, responsableId, q, vencidas, orden, direccion],
   );
 
-  const scopeKey = modo === 'proyecto' ? `proyecto:${proyectoId}` : `bandeja:${espacioId}`;
-
   const tareasQuery = useInfiniteQuery({
     queryKey: ['tareas', scopeKey, filtros],
     enabled: modo === 'proyecto' ? !!proyectoId : !!espacioId,
@@ -126,14 +135,14 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
   const bandejaProyectoId =
     modo === 'bandeja' ? tareasQuery.data?.pages[0]?.meta.proyectoId : undefined;
 
-  // Detalle de proyecto: nombre para el encabezado, miembros para el filtro de responsable.
+  // Detalle de proyecto: nombre y espacio; responsables proceden del directorio del espacio.
   const detalleQuery = useQuery({
     queryKey: modo === 'proyecto' ? ['proyecto', proyectoId] : ['proyecto-bandeja', bandejaProyectoId],
     enabled: modo === 'proyecto' ? !!proyectoId : !!bandejaProyectoId,
     queryFn: () => obtenerProyecto((modo === 'proyecto' ? proyectoId : bandejaProyectoId)!),
   });
   const proyecto = detalleQuery.data ?? null;
-  const miembros = proyecto?.miembros ?? [];
+  const espacioResponsables = modo === 'bandeja' ? espacioId : proyecto && proyecto.id === proyectoId ? proyecto.espacioId : undefined;
 
   const espaciosQuery = useQuery({
     queryKey: ['espacio', espacioId],
@@ -171,7 +180,7 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
   const limpiarFiltros = () => {
     setEstado(undefined);
     setPrioridad(undefined);
-    setResponsableId(undefined);
+    setResponsableSeleccionado(null);
     setVencidas(false);
     setQInput('');
     setQ('');
@@ -179,7 +188,6 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
     setDireccion('desc');
   };
 
-  const responsableSeleccionado = miembros.find((m) => m.id === responsableId);
   const titulo = modo === 'bandeja' ? 'Bandeja de entrada' : proyecto?.nombre ?? 'Tareas';
   const subtitulo =
     modo === 'bandeja'
@@ -302,12 +310,10 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
             activo={prioridad !== undefined}
             onPress={() => setPicker('prioridad')}
           />
-          <ChipFiltro
-            icono="person-outline"
-            etiqueta={responsableSeleccionado?.nombre ?? 'Responsable'}
-            activo={responsableId !== undefined}
-            onPress={() => setPicker('responsable')}
-          />
+          {espacioResponsables ? <SelectorResponsableTarea key={`${contexto}:${espacioResponsables}`} filtro
+            espacioId={espacioResponsables} proyectoId={proyectoId ?? bandejaProyectoId ?? scopeKey}
+            valor={responsableSeleccionado} onSeleccionar={setResponsableSeleccionado}
+            disabled={modo === 'proyecto' && (!detalleQuery.isSuccess || detalleQuery.isError)} /> : null}
           <ChipFiltro
             icono="alarm-outline"
             etiqueta="Vencidas"
@@ -507,15 +513,6 @@ export function TareasContent({ modo, proyectoId, espacioId, sinAtras = false }:
         onSeleccionar={setPrioridad}
         onCerrar={() => setPicker(null)}
         limpiarEtiqueta="Todas"
-      />
-      <PickerModal<string>
-        visible={picker === 'responsable'}
-        titulo="Responsable"
-        opciones={miembros.map((m) => ({ valor: m.id, etiqueta: m.nombre, detalle: m.email }))}
-        valor={responsableId}
-        onSeleccionar={setResponsableId}
-        onCerrar={() => setPicker(null)}
-        limpiarEtiqueta={miembros.length === 0 ? 'Sin miembros en este proyecto' : 'Todos'}
       />
       <PickerModal<OrdenValor>
         visible={picker === 'orden'}

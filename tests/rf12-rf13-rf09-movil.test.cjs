@@ -442,7 +442,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
       return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
     },
   };
-  const navigation = Object.fromEntries(['goBack', 'replace', 'navigate'].map((name) =>
+  const navigation = Object.fromEntries(['goBack', 'replace', 'navigate', 'push'].map((name) =>
     [name, (...args) => navegaciones.push([name, ...args])]));
   const queryClient = {
     setQueryData: (key, updater) => { queries[key[0]].data = updater(queries[key[0]].data); },
@@ -497,7 +497,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea', 'SelectorEtiquetasTarea', 'CrearSubtareaForm']) {
+    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'GestionProyecto', 'MoverTarea', 'SelectorEtiquetasTarea', 'SelectorResponsableTarea', 'CrearSubtareaForm']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;
@@ -938,6 +938,35 @@ test('RF12 detalle: alta de etiqueta bloquea guardar; archivado conserva consult
   h.queries.proyecto.data.archivado = true; h.render();
   assert.equal(h.find(n => n.type === 'SelectorEtiquetasTarea').props.disabled,true);
   assert.equal(h.find(n => n.type === 'CrearSubtareaForm'), undefined);
+});
+test('RF12 responsables: alta usa miembro de espacio aunque no esté en proyecto', () => {
+  const h = pantalla('CrearTareaScreen', { proyectoId:'p1' }).render();
+  const select = h.find(n => n.type === 'SelectorResponsableTarea');
+  assert.equal(select.props.espacioId,'s1'); assert.equal(select.props.proyectoId,'p1');
+  select.props.onSeleccionar({ id:'u-espacio',nombre:'Nombre elegido',email:'e@invalid.test' });
+  h.id('tarea-crear-titulo').props.onChangeText('Nueva'); h.render(); h.id('tarea-crear-guardar').props.onPress();
+  assert.equal(h.mutations[0].enviados[0].input.responsableId,'u-espacio');
+});
+test('RF12 responsables: tarea y subtarea existentes cambian/asignan/desasignan null al guardar', () => {
+  for (const subtarea of [false,true]) for (const valor of [null,{ id:'u2',nombre:'Otra persona',email:'otra@invalid.test' }]) {
+    const h = pantalla('TareaDetalleScreen', { tareaId:'t1' });
+    h.queries.tarea.data.responsable = { id:'u1',nombre:'Actual',email:'actual@invalid.test' };
+    h.queries.tarea.data.tareaPadreId = subtarea ? 'padre' : null; h.render();
+    const selector = h.find(n => n.type === 'SelectorResponsableTarea'); assert.equal(selector.props.valor.nombre,'Actual');
+    selector.props.onSeleccionar(valor); h.render(); assert.equal(h.mutations[0].enviados.length,0);
+    h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.onPress();
+    assert.deepEqual(plain(h.mutations[0].enviados[0].cambios),{ responsableId:valor?.id ?? null });
+  }
+});
+test('RF12 abre detalle de subtarea por su identidad para editar responsable; RF16 no cambia otros filtros', () => {
+  const h = pantalla('TareaDetalleScreen', { tareaId:'t1' });
+  h.queries.tarea.data.subtareasDetalle = [{ id:'sub1',titulo:'Paso',estado:'PENDIENTE',responsable:{ nombre:'Ana' } }];
+  h.render(); h.find(n => n.props.accessibilityLabel === 'Abrir subtarea Paso').props.onPress();
+  assert.deepEqual(plain(h.navegaciones),[['push','TareaDetalle',{ tareaId:'sub1' }]]);
+  const lista = pantalla('TareasContent').render({ modo:'proyecto',proyectoId:'p1' });
+  lista.find(n => n.type === 'SelectorResponsableTarea').props.onSeleccionar({ id:'u2',nombre:'Ana' });
+  lista.render({ modo:'proyecto',proyectoId:'p1' });
+  assert.equal(lista.find(n => n.type === 'SelectorResponsableTarea').props.valor.nombre,'Ana');
 });
 
 test('A9: claves de edición usan origen y las claves reales de calendario/Bandeja', () => {

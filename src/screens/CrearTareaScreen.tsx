@@ -18,10 +18,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { crearTarea, type CrearTareaInput } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
 import { SelectorEtiquetasTarea } from '../components/SelectorEtiquetasTarea';
+import { SelectorResponsableTarea } from '../components/SelectorResponsableTarea';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
-import type { PrioridadTarea } from '../api/types';
+import type { PrioridadTarea, Tarea } from '../api/types';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { FormField } from '../components/FormField';
 import { FechaLimiteField } from '../components/FechaLimiteField';
@@ -67,7 +68,6 @@ export function CrearTareaScreen() {
   const tituloRef = useRef<ComponentRef<typeof TextInput>>(null);
   const descripcionRef = useRef<ComponentRef<typeof TextInput>>(null);
   const prioridadRef = useRef<ComponentRef<typeof View>>(null);
-  const responsableRef = useRef<ComponentRef<typeof View>>(null);
   const [guardaEnvio, setGuardaEnvio] = useState(crearGuardaEnvio);
 
   const proyectoQuery = useQuery({
@@ -83,13 +83,14 @@ export function CrearTareaScreen() {
   const [titulo, setTitulo] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [prioridad, setPrioridad] = useState<PrioridadTarea>('MEDIA');
-  const [responsableId, setResponsableId] = useState<string | undefined>();
+  const [responsable, setResponsable] = useState<Tarea['responsable']>(null);
+  const responsableId = responsable?.id;
   const [fechaLimite, setFechaLimite] = useState('');
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>([]);
   const etiquetaEnvio = useRef<object | null>(null);
   const tareaEnvio = useRef<object | null>(null);
   const [etiquetaPendiente, setEtiquetaPendiente] = useState(false);
-  const [picker, setPicker] = useState<'prioridad' | 'responsable' | null>(null);
+  const [picker, setPicker] = useState<'prioridad' | null>(null);
   const [tocadoTitulo, setTocadoTitulo] = useState(false);
   const [resultadoSinConfirmar, setResultadoSinConfirmar] = useState(false);
   const [accesoPerdido, setAccesoPerdido] = useState(false);
@@ -115,7 +116,7 @@ export function CrearTareaScreen() {
     setAccesoPerdido(true);
     setTitulo('');
     setDescripcion('');
-    setResponsableId(undefined);
+    setResponsable(null);
     setEtiquetaIds([]);
     setEtiquetaPendiente(false);
     setPicker(null);
@@ -129,9 +130,10 @@ export function CrearTareaScreen() {
     setTitulo('');
     setDescripcion('');
     setPrioridad('MEDIA');
-    setResponsableId(undefined);
+    setResponsable(null);
     setFechaLimite('');
     setEtiquetaIds([]);
+    setEtiquetaPendiente(false);
     setPicker(null);
     setTocadoTitulo(false);
     setResultadoSinConfirmar(false);
@@ -207,9 +209,6 @@ export function CrearTareaScreen() {
     !fechaInvalida &&
     !resultadoSinConfirmar;
 
-  const miembros = proyecto?.miembros ?? [];
-  const responsable = miembros.find((m) => m.id === responsableId);
-
   /**
    * Al cerrar un selector se devuelve el foco accesible al control de origen:
    * sin gesto adicional y sin depender de la posición del modal.
@@ -218,7 +217,7 @@ export function CrearTareaScreen() {
     const origen = picker;
     setPicker(null);
     if (!origen) return;
-    const ref = origen === 'prioridad' ? prioridadRef : responsableRef;
+    const ref = prioridadRef;
     setTimeout(() => {
       const nodo = findNodeHandle(ref.current);
       if (nodo != null) AccessibilityInfo.setAccessibilityFocus(nodo);
@@ -356,6 +355,7 @@ export function CrearTareaScreen() {
               testID="tarea-crear-titulo"
               accessibilityLabel="Título de la tarea"
               value={titulo}
+              editable={!crear.isPending && !resultadoSinConfirmar}
               onChangeText={setTitulo}
               onBlur={() => setTocadoTitulo(true)}
               placeholder="p. ej. Preparar informe mensual"
@@ -373,6 +373,7 @@ export function CrearTareaScreen() {
               label="Descripción (opcional)"
               accessibilityLabel="Descripción de la tarea"
               value={descripcion}
+              editable={!crear.isPending && !resultadoSinConfirmar}
               onChangeText={setDescripcion}
               placeholder="Detalles que ayuden a completarla"
               placeholderTextColor="#8A968E"
@@ -385,6 +386,7 @@ export function CrearTareaScreen() {
               ref={prioridadRef}
               accessibilityRole="button"
               accessibilityLabel={`Prioridad: ${PRIORIDAD_ETIQUETA[prioridad]}`}
+              disabled={crear.isPending || resultadoSinConfirmar}
               onPress={() => setPicker('prioridad')}
               className="mb-4 min-h-[52px] flex-row items-center justify-between rounded-xl border border-[#D5DFD8] bg-white px-4 py-3 active:bg-secondary"
             >
@@ -392,24 +394,9 @@ export function CrearTareaScreen() {
               <Ionicons name="chevron-down" size={18} color="#8A968E" />
             </Pressable>
 
-            <Text className="mb-1.5 text-[13px] font-semibold text-text">Responsable</Text>
-            <Pressable
-              ref={responsableRef}
-              accessibilityRole="button"
-              accessibilityLabel={`Responsable: ${responsable?.nombre ?? 'sin asignar'}`}
-              onPress={() => setPicker('responsable')}
-              className="mb-4 min-h-[52px] flex-row items-center justify-between rounded-xl border border-[#D5DFD8] bg-white px-4 py-3 active:bg-secondary"
-            >
-              {responsable ? (
-                <View className="flex-1 pr-3">
-                  <Text className="text-[15px] text-text">{responsable.nombre}</Text>
-                  <Text className="text-[12px] text-text opacity-60">{responsable.email}</Text>
-                </View>
-              ) : (
-                <Text className="flex-1 text-[15px] text-text opacity-60">Sin asignar</Text>
-              )}
-              <Ionicons name="chevron-down" size={18} color="#8A968E" />
-            </Pressable>
+            {espacioId ? <SelectorResponsableTarea key={`${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}
+              valor={responsable} onSeleccionar={setResponsable}
+              disabled={crear.isPending || etiquetaPendiente || resultadoSinConfirmar || sinAcceso} /> : null}
 
             <FechaLimiteField
               key={proyectoId}
@@ -466,15 +453,6 @@ export function CrearTareaScreen() {
         onCerrar={cerrarPicker}
         mostrarLimpiar={false}
         limpiarEtiqueta="Media"
-      />
-      <PickerModal<string>
-        visible={picker === 'responsable'}
-        titulo="Responsable"
-        opciones={miembros.map((m) => ({ valor: m.id, etiqueta: m.nombre, detalle: m.email }))}
-        valor={responsableId}
-        onSeleccionar={setResponsableId}
-        onCerrar={cerrarPicker}
-        limpiarEtiqueta="Sin asignar"
       />
     </KeyboardAvoidingView>
   );
