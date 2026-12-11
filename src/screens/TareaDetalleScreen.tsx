@@ -43,6 +43,7 @@ import { CrearSubtareaForm } from '../components/CrearSubtareaForm';
 import { SelectorResponsableTarea } from '../components/SelectorResponsableTarea';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { getTokenVersion } from '../api/tokenStorage';
+import { AdjuntosSection } from '../components/AdjuntosSection';
 
 type Ruta = RouteProp<RootStackParamList, 'TareaDetalle'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -587,6 +588,7 @@ function DetalleContenido({
         ) : null}
 
         <ComentariosSection key={tareaId} tareaId={tareaId} soloLectura={soloLectura} />
+        <AdjuntosSection key={`adjuntos:${tareaId}`} tareaId={tareaId} />
         <PrimaryButton titulo="Ver historial de la tarea" onPress={() => navigation.navigate('Historial', { tipo: 'tarea', id: tareaId })} />
 
         {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={bloqueado || hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || eliminar.isPending} /> : null}
