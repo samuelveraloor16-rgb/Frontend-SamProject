@@ -19,6 +19,9 @@ import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 import { useAuth } from '../auth/AuthContext';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { useGuardaContexto } from '../lib/useGuardaContexto';
+import type { SelloSesion } from '../auth/SessionController';
+import { refrescarTrasInvitacion } from '../lib/invitaciones';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'AceptarInvitacion'>;
@@ -32,13 +35,15 @@ export function AceptarInvitacionScreen() {
   const route = useRoute<Ruta>();
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
-  const { estado } = useAuth();
+  const { estado, capturarSesion, esSesionActual } = useAuth();
+  const guarda = useGuardaContexto('aceptar-invitacion-legacy');
   const [token, setToken] = useState(route.params?.token ?? '');
 
   const aceptar = useMutation({
-    mutationFn: (t: string) => aceptarInvitacion(t.trim()),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['espacios'] });
+    mutationFn: (op: { token: string; sello: SelloSesion; vigente: () => boolean }) => aceptarInvitacion(op.token.trim()),
+    onSuccess: (result, op) => {
+      if (!esSesionActual(op.sello) || !op.vigente()) return;
+      void refrescarTrasInvitacion(queryClient, op.sello, () => esSesionActual(op.sello), result.espacio.id);
     },
   });
 
@@ -141,7 +146,10 @@ export function AceptarInvitacionScreen() {
               accessibilityRole="button"
               accessibilityLabel="Aceptar invitación"
               disabled={!valido || aceptar.isPending}
-              onPress={() => aceptar.mutate(limpiarToken(token))}
+              onPress={() => {
+                const sello = capturarSesion();
+                if (sello && esSesionActual(sello) && !aceptar.isPending) aceptar.mutate({ token: limpiarToken(token), sello, vigente: guarda.capturar() });
+              }}
               className={`mt-5 min-h-[56px] flex-row items-center justify-center gap-2 rounded-2xl ${
                 !valido || aceptar.isPending ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'
               }`}

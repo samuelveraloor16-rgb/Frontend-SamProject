@@ -20,6 +20,7 @@ import type { PrincipalTabParamList, RootStackParamList } from '../navigation/ty
 import { TareaFab } from '../components/TareaFab';
 import { NombreEspacioForm } from '../components/NombreEspacioForm';
 import { useEspacios } from '../hooks/useEspacios';
+import { InvitacionesAcceso } from '../components/InvitacionesAcceso';
 
 const ROL_LABEL: Record<string, string> = {
   ADMINISTRADOR: 'Administrador',
@@ -40,6 +41,7 @@ export function HomeScreen() {
   const tabNavigation = useNavigation<TabNav>();
   const [cerrando, setCerrando] = useState(false);
   const [creandoEspacio, setCreandoEspacio] = useState(false);
+  const [revisionInvitaciones, setRevisionInvitaciones] = useState(0);
 
   const espaciosQuery = useEspacios();
   const espacios = espaciosQuery.espacios;
@@ -56,6 +58,7 @@ export function HomeScreen() {
 
   const refrescando = espaciosQuery.isRefetching || bandejaQuery.isRefetching;
   const refrescar = () => {
+    setRevisionInvitaciones(value => value + 1);
     void espaciosQuery.refetch();
     if (espacioPersonal) void bandejaQuery.refetch();
   };
@@ -121,6 +124,7 @@ export function HomeScreen() {
           <Text className="text-primary font-semibold underline">Notificaciones</Text>
         </Pressable>
         <View className="mt-4 h-[3px] w-14 rounded-full bg-tertiary" />
+        <InvitacionesAcceso revision={revisionInvitaciones} />
 
         {/* Espacios del usuario */}
         <View className="mb-2 mt-8 flex-row items-end justify-between">
@@ -230,14 +234,14 @@ export function HomeScreen() {
         {/* Aceptar invitación por token */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Aceptar una invitación con token"
+          accessibilityLabel="Aceptar con un código de invitación anterior"
           onPress={() => navigation.navigate('AceptarInvitacion', undefined)}
           className="mt-6 flex-row items-center justify-center gap-2 self-center rounded-full px-4 py-2 active:bg-secondary"
           hitSlop={6}
         >
           <Ionicons name="mail-open-outline" size={18} color={colors.primary} />
           <Text className="text-[13px] font-semibold text-primary underline">
-            ¿Tienes una invitación? Aceptarla
+            Usar un código de invitación anterior
           </Text>
         </Pressable>
       </ScrollView>

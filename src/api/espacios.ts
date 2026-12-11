@@ -1,5 +1,5 @@
 /** Endpoints de espacios, miembros e invitaciones (CONTRATO_API.md §2) y Bandeja (§5). */
-import { request } from './client';
+import { ApiRequestError, request } from './client';
 import type {
   AceptarInvitacionResponse,
   BandejaResponse,
@@ -45,14 +45,20 @@ export function listarBandeja(
 }
 
 /** Invitar por correo (solo ADMINISTRADOR). El token llega al invitado por correo. */
-export function invitarMiembro(
+export async function invitarMiembro(
   espacioId: string,
   input: { email: string; rol: RolEspacio },
 ): Promise<InvitacionCreada> {
-  return request<InvitacionCreada>(`/espacios/${espacioId}/invitaciones`, {
+  const value = await request<InvitacionCreada>(`/espacios/${espacioId}/invitaciones`, {
     method: 'POST',
     body: input,
   });
+  if (!value || typeof value.id !== 'string' || !value.id || typeof value.email !== 'string'
+    || !['MIEMBRO', 'ADMINISTRADOR'].includes(value.rol) || typeof value.expiraEn !== 'string'
+    || !Number.isFinite(Date.parse(value.expiraEn))) {
+    throw new ApiRequestError(502, 'InvalidResponse', ['No se pudo verificar la invitación. Actualiza las enviadas antes de reintentar.']);
+  }
+  return { id: value.id, email: value.email, rol: value.rol, expiraEn: value.expiraEn };
 }
 
 /** Aceptar una invitación con el token del enlace (samproject://invitar?token=...). */

@@ -20,6 +20,7 @@ import { KanbanScreen } from '../screens/KanbanScreen';
 import { CalendarioScreen } from '../screens/CalendarioScreen';
 import { TareaRapidaScreen } from '../screens/TareaRapidaScreen';
 import { AceptarInvitacionScreen } from '../screens/AceptarInvitacionScreen';
+import { InvitacionesScreen } from '../screens/InvitacionesScreen';
 import { RecuperarScreen, ResetScreen } from '../screens/RecuperacionScreen';
 import { PerfilScreen, CambiarContrasenaScreen } from '../screens/PerfilScreen';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -164,6 +165,7 @@ export function AppNavigator() {
             <Stack.Screen name="Principal" component={PrincipalTabs} />
             <Stack.Screen name="Perfil" component={PerfilScreen} />
             <Stack.Screen name="Notificaciones" component={NotificacionesScreen} />
+            <Stack.Screen name="Invitaciones" component={InvitacionesScreen} />
             <Stack.Screen name="CambiarContrasena" component={CambiarContrasenaScreen} />
             <Stack.Screen name="Espacio" component={EspacioScreen} />
             <Stack.Screen name="Proyecto" component={ProyectoScreen} />

@@ -275,6 +275,7 @@ test('Home con personal y equipo existentes ofrece Crear espacio; carga más sol
     '../components/TareaFab': { TareaFab: 'TareaFab' },
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
     '../hooks/useEspacios': { useEspacios: () => query }, '../../assets/Logo.png': 1,
+    '../components/InvitacionesAcceso': { InvitacionesAcceso: 'InvitacionesAcceso' },
   }).HomeScreen;
   state.begin(); let tree = Home();
   button(tree, 'Crear espacio de equipo').props.onPress();
@@ -311,6 +312,7 @@ function screenHarness() {
     '../components/NombreEspacioForm': { NombreEspacioForm: 'NombreEspacioForm' },
     '../lib/espacios': logic, '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => true }) },
     '../auth/AuthContext': { useAuth: () => ({ usuario: { id: 'u1' } }) },
+    '../hooks/useInvitaciones': {}, '../lib/invitaciones': {},
   }).EspacioScreen;
   const render = () => { state.begin(); return Screen(); };
   return { render, query, get directCalls() { return directCalls; }, get refreshed() { return refreshed; } };

@@ -13,6 +13,7 @@ export type RootStackParamList = {
   Recuperar: undefined;
   Perfil: undefined;
   Notificaciones: undefined;
+  Invitaciones: undefined;
   CambiarContrasena: undefined;
   /** Autenticado: pestañas principales (Inicio, Bandeja). */
   Principal: NavigatorScreenParams<PrincipalTabParamList> | undefined;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -29,6 +29,8 @@ import { NombreEspacioForm } from '../components/NombreEspacioForm';
 import { puedeRenombrarEspacio } from '../lib/espacios';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { useAuth } from '../auth/AuthContext';
+import { useOperacionInvitacion, useSesionInvitaciones } from '../hooks/useInvitaciones';
+import { refrescarTrasInvitacion } from '../lib/invitaciones';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Espacio'>;
@@ -173,7 +175,7 @@ export function EspacioScreen() {
                 <View className="flex-1">
                   <Text className="text-[14px] font-semibold text-text">Invitar miembros</Text>
                   <Text className="text-[12px] text-text opacity-70">
-                    Solo administradores · el invitado recibe un enlace por correo
+                    Solo administradores · para cuentas ya registradas
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.text} />
@@ -268,12 +270,13 @@ export function EspacioScreen() {
           navigation.navigate('Proyecto', { proyectoId });
         }}
       />
-      <InvitarModal
+      {modalInvitar && esAdmin && <InvitarModal
+        key={`${auth.usuario?.id}:${espacioId}`}
         visible={modalInvitar}
         espacioId={espacioId}
         espacioNombre={espacio?.nombre ?? ''}
         onCerrar={() => setModalInvitar(false)}
-      />
+      />}
     </View>
   );
 }
@@ -386,18 +389,26 @@ function InvitarModal({
   const [email, setEmail] = useState('');
   const [rol, setRol] = useState<RolEspacio>('MIEMBRO');
   const [rolPicker, setRolPicker] = useState(false);
-
-  const invitar = useMutation({
-    mutationFn: () => invitarMiembro(espacioId, { email: email.trim().toLowerCase(), rol }),
-    onSuccess: () => {
-      setEmail('');
-      setRol('MIEMBRO');
-    },
-  });
+  const { sello, vigente } = useSesionInvitaciones();
+  const client = useQueryClient();
+  const operation = useOperacionInvitacion(vigente);
+  const state = useSyncExternalStore(operation.subscribe, operation.getSnapshot);
+  const cerrar = () => { operation.cancelar(); onCerrar(); };
+  const refrescar = async () => { if (sello) await refrescarTrasInvitacion(client, sello, vigente); };
+  const enviar = () => {
+    if (!emailValido) return;
+    void operation.ejecutar(() => invitarMiembro(espacioId, { email: email.trim().toLowerCase(), rol }), async () => {
+      if (!vigente()) return;
+      setEmail(''); setRol('MIEMBRO'); await refrescar();
+    }, 'Invitación enviada. La persona podrá verla en Invitaciones de su cuenta.', async () => {
+      await refrescar();
+      if (vigente()) await client.invalidateQueries({ queryKey: ['espacio', espacioId] });
+    }, true);
+  };
   const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCerrar}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={cerrar}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         className="flex-1 justify-end bg-black/40"
@@ -408,11 +419,12 @@ function InvitarModal({
             Invitar a {espacioNombre || 'este espacio'}
           </Text>
           <Text className="mt-1 text-[13px] leading-5 text-text opacity-80">
-            Enviaremos un enlace de invitación válido por 7 días. El enlace se abre con
-            samproject://invitar.
+            Escribe el correo de una cuenta ya registrada. La invitación aparecerá en su
+            cuenta durante siete días. No enviamos correos externos.
           </Text>
           <TextInput
             accessibilityLabel="Correo del invitado"
+            editable={!state.pendiente}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="email-address"
@@ -420,7 +432,7 @@ function InvitarModal({
             value={email}
             onChangeText={(t) => {
               setEmail(t);
-              invitar.reset();
+              operation.limpiarMensaje();
             }}
             placeholder="correo@ejemplo.com"
             placeholderTextColor="#8A968E"
@@ -429,6 +441,7 @@ function InvitarModal({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Rol de la invitación: ${ROL_LABEL[rol]}`}
+            disabled={state.pendiente}
             onPress={() => setRolPicker(true)}
             className="mt-3 flex-row items-center justify-between rounded-xl border border-secondary bg-white px-4 py-3 active:bg-secondary"
           >
@@ -439,25 +452,12 @@ function InvitarModal({
             <Ionicons name="chevron-down" size={18} color={colors.primary} />
           </Pressable>
 
-          {invitar.isError ? (
-            <Text className="mt-2 text-[13px] leading-5 text-[#B3261E]">
-              {mensajeDeError(invitar.error)}
-            </Text>
-          ) : null}
-          {invitar.isSuccess ? (
-            <View className="mt-3 flex-row items-center gap-2 rounded-xl border border-secondary bg-secondary px-4 py-3">
-              <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-              <Text className="flex-1 text-[13px] leading-5 text-primary">
-                Invitación enviada. El enlace caduca el{' '}
-                {new Date(invitar.data.expiraEn).toLocaleDateString('es-ES')}.
-              </Text>
-            </View>
-          ) : null}
+          {state.mensaje !== '' && <Text accessibilityLiveRegion="polite" className="mt-3 text-[14px] leading-5 text-text">{state.mensaje}</Text>}
 
           <View className="mt-4 flex-row gap-3">
             <Pressable
               accessibilityRole="button"
-              onPress={onCerrar}
+              onPress={cerrar}
               className="flex-1 items-center rounded-xl border border-secondary py-3 active:bg-secondary"
             >
               <Text className="text-[15px] font-semibold text-text">Cerrar</Text>
@@ -465,11 +465,11 @@ function InvitarModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar invitación"
-              disabled={!emailValido || invitar.isPending}
-              onPress={() => invitar.mutate()}
-              className={`flex-1 items-center rounded-xl py-3 ${!emailValido || invitar.isPending ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
+              disabled={!emailValido || state.pendiente}
+              onPress={enviar}
+              className={`flex-1 items-center rounded-xl py-3 ${!emailValido || state.pendiente ? 'bg-[#3F6E5B] opacity-60' : 'bg-primary'}`}
             >
-              {invitar.isPending ? (
+              {state.pendiente ? (
                 <ActivityIndicator color="#F7F8F5" />
               ) : (
                 <Text className="text-[15px] font-semibold text-[#F7F8F5]">Enviar</Text>
@@ -486,7 +486,7 @@ function InvitarModal({
           { valor: 'ADMINISTRADOR', etiqueta: 'Administrador', detalle: 'Invita, quita miembros y elimina proyectos' },
         ]}
         valor={rol}
-        onSeleccionar={(v) => setRol(v ?? 'MIEMBRO')}
+        onSeleccionar={(v) => { setRol(v ?? 'MIEMBRO'); operation.limpiarMensaje(); }}
         onCerrar={() => setRolPicker(false)}
         mostrarLimpiar={false}
       />
