@@ -720,6 +720,8 @@ test('A-R2: refetch denegado con data antigua no ofrece alta ni contenido en Pro
       assert.equal(h.id('proyecto-nueva-tarea'), undefined);
       assert.equal(h.id('tarea-crear-guardar'), undefined);
       assert.equal(h.id('proyecto-eliminar'), undefined);
+      assert.equal(h.find(node => node.type === 'FichaProyecto'), undefined);
+      assert.equal(h.find(node => node.type === 'GestionProyecto'), undefined);
     }
   }
 });
