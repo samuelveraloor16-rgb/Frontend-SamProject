@@ -53,8 +53,11 @@ implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
 | 34 | Pendiente AdminWeb | Sin lector real por espacio; historial móvil Fase3 no sustituye este RF. |
 
 Historial móvil no tiene RF numerado propio: corresponde al orden Fase3.
-Adjuntos siguen pendientes; sin storage/scanner/endpoints operativos no se añadió
-una interfaz ficticia ni se activaron cargas. No se intervino Fase5.
+Adjuntos Fase3 sin RF propio: cliente parcial preparado posteriormente en
+`ADJUNTOS_FASE3_CLIENTE_2026-12-11.md`. Consulta real bajo demanda, sin lista
+vacía ante error. Operación continúa bloqueada: backend parcial c8048f8 no
+desplegado, SECRET/esquema y storage/scanner/workers pendientes. No se habilitan
+carga, apertura o eliminación ni se inventan capacidades. No se intervino Fase5.
 
 ## Brecha real implementada
 
