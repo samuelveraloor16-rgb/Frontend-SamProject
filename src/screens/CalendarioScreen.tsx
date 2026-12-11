@@ -6,6 +6,7 @@ import {
   RefreshControl,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -42,6 +43,7 @@ import {
 import type { RootStackParamList } from '../navigation/types';
 import type { EstadoTarea, Tarea } from '../api/types';
 import { claveDia, formatFechaHora, zonaDispositivo } from '../lib/fechas';
+import { ALTO_FILA_DIAS, altoBloqueSemanal, anchoBloqueSemanal } from '../lib/calendarioSemanal';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Ruta = RouteProp<RootStackParamList, 'Calendario'>;
@@ -137,6 +139,10 @@ export function CalendarioScreen() {
 
   const zona = zonaDispositivo();
   const hoy = hoyClaveLocal();
+  const { width: anchoVentana } = useWindowDimensions();
+  // Geometría acotada solo para la vista semanal (ver lib/calendarioSemanal).
+  const altoSemana = altoBloqueSemanal();
+  const anchoSemana = anchoBloqueSemanal(anchoVentana);
   const [modo, setModo] = useState<Modo>('mensual');
   const [fechaSeleccionada, setFechaSeleccionada] = useState(hoy);
   const [mesVisible, setMesVisible] = useState(inicioMesUTC(hoy));
@@ -279,19 +285,23 @@ export function CalendarioScreen() {
               theme={temaCalendario}
             />
           ) : (
-            <CalendarProvider
-              date={fechaSeleccionada}
-              onDateChanged={(dateString: string) => setFechaSeleccionada(dateString)}
-              theme={temaCalendario}
-            >
-              <WeekCalendar
-                firstDay={1}
-                markingType="multi-dot"
-                markedDates={markedDates}
-                onDayPress={(dia: DateData) => setFechaSeleccionada(dia.dateString)}
+            <View style={{ height: altoSemana }} className="justify-start">
+              <CalendarProvider
+                date={fechaSeleccionada}
+                onDateChanged={(dateString: string) => setFechaSeleccionada(dateString)}
                 theme={temaCalendario}
-              />
-            </CalendarProvider>
+              >
+                <WeekCalendar
+                  firstDay={1}
+                  calendarHeight={ALTO_FILA_DIAS}
+                  calendarWidth={anchoSemana || undefined}
+                  markingType="multi-dot"
+                  markedDates={markedDates}
+                  onDayPress={(dia: DateData) => setFechaSeleccionada(dia.dateString)}
+                  theme={temaCalendario}
+                />
+              </CalendarProvider>
+            </View>
           )}
         </View>
 
