@@ -40,14 +40,14 @@ export type Comentario = {
   actualizadoEn: string;
 };
 
-/** Aviso propio mínimo RF-19, no el módulo completo RF-21. */
+/** Aviso propio RF19/21; cinco eventos contractuales, sin entrega externa implícita. */
 export type Notificacion = {
   id: string;
-  tipo: 'MENCION';
+  tipo: 'MENCION' | 'COMENTARIO' | 'TAREA_ASIGNADA' | 'TAREA_POR_VENCER' | 'TAREA_VENCIDA';
   titulo: string;
-  cuerpo: null;
+  cuerpo: string | null;
   leida: boolean;
-  datos: { espacioId: string; proyectoId: string; tareaId: string; comentarioId: string };
+  datos: { espacioId: string; proyectoId: string; tareaId: string; comentarioId: string | null };
   creadoEn: string;
 };
 

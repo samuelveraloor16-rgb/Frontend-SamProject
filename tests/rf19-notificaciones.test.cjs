@@ -122,6 +122,7 @@ function render(state = {}) {
     'react-native': Object.fromEntries(['ActivityIndicator', 'Pressable', 'ScrollView', 'Text', 'View'].map(n => [n, n])),
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     '@react-navigation/native': { useFocusEffect: fn => effects.push(fn) },
+    '../hooks/useRefrescoNotificaciones': { useRefrescoNotificaciones: (refresh, clear) => effects.push(() => { refresh(); return clear; }) },
     '@tanstack/react-query': { useQueryClient: () => ({ removeQueries: q => cache.push(q), setQueryData: (key, value) => cache.push({ key, value }) }) },
     '../auth/AuthContext': { useAuth: () => ({ capturarSesion: () => session, esSesionActual: () => true }) },
     '../lib/NotificacionesController': { NotificacionesController: function() { return controller; } },
@@ -233,4 +234,50 @@ test('respuestas con IDs ausentes o identidad distinta no navegan', async () => 
     const c = setup({ tareas: { obtenerTarea: async () => tarea } }); await c.cargar(); await c.abrir('a', () => assert.fail());
     assert.match(c.getSnapshot().mensaje, /No se pudo abrir/);
   }
+});
+
+test('cinco eventos contractuales abren tarea fresca; desconocidos no disparan consultas', async () => {
+  for (const tipo of ['MENCION', 'COMENTARIO', 'TAREA_ASIGNADA', 'TAREA_POR_VENCER', 'TAREA_VENCIDA', 'OTRO']) {
+    let consultas = 0, abiertos = 0;
+    const c = setup({ listarNotificaciones: async () => page(1, [{ ...notice('a'), tipo }]),
+      tareas: { obtenerTarea: async id => { consultas++; return { id, proyectoId: 'p' }; } } });
+    await c.cargar(); await c.abrir('a', () => abiertos++);
+    assert.equal(consultas, tipo === 'OTRO' ? 0 : 1); assert.equal(abiertos, consultas);
+  }
+});
+test('filtros son del servidor, preservan filtro al paginar y reinician página tras marcar pendiente', async () => {
+  const calls = []; let marcada = false;
+  const c = setup({ listarNotificaciones: async args => { calls.push(args); return page(args.page, marcada ? [] : [notice('a')]); },
+    marcarNotificacionLeida: async id => { marcada = true; return notice(id, true); } });
+  await c.cargar(); await c.filtrar('pendientes'); await c.cargar(true);
+  assert.equal(calls[1].leida, false); assert.equal(calls[2].leida, false); assert.equal(calls[2].page, 2);
+  await c.marcar('a'); assert.equal(calls.at(-1).page, 1); assert.equal(calls.at(-1).leida, false);
+  assert.equal(c.getSnapshot().avisos.length, 0);
+  await c.filtrar('leidas'); assert.equal(calls.at(-1).leida, true);
+  await c.filtrar('todas'); assert.equal('leida' in calls.at(-1), false);
+});
+test('UI: cuerpo del DTO sin enriquecer, filtro seleccionado y un único reintento de listado', () => {
+  const ui = render({ filtro: 'pendientes', avisos: [{ ...notice('a'), cuerpo: 'Texto del servidor' }] });
+  assert.match(ui.text, /Texto del servidor/);
+  assert.equal(ui.nodes.find(n => n.props?.accessibilityLabel === 'Pendientes').props.accessibilityState.selected, true);
+  const error = render({ error: 'Sesión no verificable', avisos: [] });
+  assert.equal(error.nodes.filter(n => n.type === 'Pressable' && /Actualizar notificaciones|Reintentar cargar/.test(n.props.accessibilityLabel)).length, 1);
+});
+test('foreground solo con foco, transición real, límite 5s y cleanup sin polling', () => {
+  let now = 0, listener, effect, calls = 0, cleared = 0, removed = 0;
+  const { useRefrescoNotificaciones } = load('src/hooks/useRefrescoNotificaciones.ts', {
+    react: { useCallback: fn => fn },
+    'react-native': { AppState: { currentState: 'active', addEventListener: (_, fn) => { listener = fn; return { remove: () => removed++ }; } } },
+    '@react-navigation/native': { useFocusEffect: fn => { effect = fn; } },
+  });
+  // El reloj real no necesita espera: se controla solo Date.now en este módulo.
+  const old = Date.now; Date.now = () => now;
+  try {
+    useRefrescoNotificaciones(() => calls++, () => cleared++);
+    const cleanup = effect(); assert.equal(calls, 1);
+    listener('background'); listener('active'); assert.equal(calls, 1);
+    now = 5000; listener('active'); assert.equal(calls, 1);
+    listener('background'); listener('active'); assert.equal(calls, 2);
+    cleanup(); assert.equal(removed, 1); assert.equal(cleared, 1);
+  } finally { Date.now = old; }
 });

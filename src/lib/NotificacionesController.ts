@@ -5,12 +5,13 @@ import { obtenerTarea } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
 
 type Estado = {
+  filtro: 'todas' | 'pendientes' | 'leidas';
   avisos: Notificacion[]; cargando: boolean; pagina: number; hayMas: boolean;
   error: string | null; marcando: string[];
   erroresMarca: Record<string, string>; mensaje: string | null;
   abriendo: string | null;
 };
-const inicial = (): Estado => ({ avisos: [], cargando: false, pagina: 0, hayMas: false,
+const inicial = (): Estado => ({ filtro: 'todas', avisos: [], cargando: false, pagina: 0, hayMas: false,
   error: null, marcando: [], erroresMarca: {}, mensaje: null, abriendo: null });
 
 // El contrato no prescribe UUID/CUID ni longitud para IDs de tarea/proyecto.
@@ -21,13 +22,18 @@ export class NotificacionesController {
   private state = inicial();
   private listeners = new Set<() => void>();
   private revision = 0;
-  constructor(private vigente: () => boolean) {}
+  constructor(private vigente: () => boolean, private alMarcar: () => void = () => {}) {}
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private update(value: Partial<Estado>) {
     this.state = { ...this.state, ...value }; this.listeners.forEach(fn => fn());
   }
   limpiar = () => { this.revision++; this.state = inicial(); this.listeners.forEach(fn => fn()); };
+  async filtrar(filtro: Estado['filtro']) {
+    if (!this.vigente() || this.state.cargando || this.state.abriendo || this.state.marcando.length || filtro === this.state.filtro) return;
+    this.update({ filtro });
+    await this.cargar();
+  }
   async cargar(mas = false) {
     if (!this.vigente() || this.state.abriendo || this.state.cargando || this.state.marcando.length || (mas && !this.state.hayMas)) return;
     const revision = ++this.revision;
@@ -35,7 +41,8 @@ export class NotificacionesController {
     this.update({ cargando: true, error: null, mensaje: null,
       ...(!mas ? { avisos: [], erroresMarca: {} } : {}) });
     try {
-      const result = await listarNotificaciones({ page, pageSize: 20 });
+      const result = await listarNotificaciones({ page, pageSize: 20,
+        ...(this.state.filtro !== 'todas' ? { leida: this.state.filtro === 'leidas' } : {}) });
       if (!this.vigente() || revision !== this.revision) return;
       const avisos = mas ? [...this.state.avisos, ...result.datos] : result.datos;
       this.update({ avisos: avisos.filter((n, i) => avisos.findIndex(a => a.id === n.id) === i),
@@ -54,7 +61,7 @@ export class NotificacionesController {
     const aviso = this.state.avisos.find(n => n.id === id);
     if (!aviso) return;
     const tareaId = aviso.datos?.tareaId;
-    if (aviso.tipo !== 'MENCION' || !tieneId(tareaId)) {
+    if (!['MENCION', 'COMENTARIO', 'TAREA_ASIGNADA', 'TAREA_POR_VENCER', 'TAREA_VENCIDA'].includes(aviso.tipo) || !tieneId(tareaId)) {
       this.update({ mensaje: 'Este aviso no permite abrir una tarea. Actualiza las notificaciones.' });
       return;
     }
@@ -90,6 +97,7 @@ export class NotificacionesController {
       const result = await marcarNotificacionLeida(id);
       if (!this.vigente() || revision !== this.revision) return;
       this.update({ avisos: this.state.avisos.map(n => n.id === id ? result : n), mensaje: 'Aviso marcado como leído' });
+      this.alMarcar();
     } catch (error) {
       if (!this.vigente() || revision !== this.revision) return;
       if (error instanceof ApiRequestError && [401, 403, 404].includes(error.statusCode)) {
@@ -97,9 +105,15 @@ export class NotificacionesController {
         this.update({ error: 'No se pudo verificar el acceso a las notificaciones' });
       } else {
         this.update({ erroresMarca: { ...this.state.erroresMarca, [id]: 'No se pudo marcar como leído' } });
+        // Un resultado incierto puede haberse confirmado: nunca restar al badge localmente.
+        this.alMarcar();
       }
     } finally {
       if (this.vigente() && revision === this.revision) this.update({ marcando: this.state.marcando.filter(n => n !== id) });
+    }
+    // Al salir del filtro pendiente, reiniciar páginas evita saltar filas por desplazamiento.
+    if (this.vigente() && revision === this.revision && this.state.filtro === 'pendientes' && !this.state.erroresMarca[id]) {
+      await this.cargar();
     }
   }
 }
