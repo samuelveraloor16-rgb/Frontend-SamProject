@@ -434,7 +434,7 @@ function TarjetaArrastrable({
       <View style={{ width: ancho, height: ALTO_CARD }} className="mb-2">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Abrir tarea ${tarea.titulo}`}
+          accessibilityLabel={`Abrir tarea ${tarea.titulo}${tarea.etiquetas?.length ? `. Etiquetas: ${nombresEtiquetas(tarea)}` : ''}`}
           accessibilityHint={deshabilitada ? undefined : 'Mantén pulsado para mover'}
           testID={`kanban-tarea-${tarea.id}`}
           onPress={() => onAbrir(tarea)}
@@ -493,6 +493,12 @@ function ContenidoTarjeta({ tarea, flotante = false }: { tarea: Tarea; flotante?
       <Text numberOfLines={2} className="mt-1 flex-1 text-[12px] font-semibold leading-4 text-text">
         {tarea.titulo}
       </Text>
+      {tarea.etiquetas?.length ? (
+        <Text numberOfLines={1} ellipsizeMode="tail" accessibilityLabel={`Etiquetas: ${nombresEtiquetas(tarea)}`}
+          className="rounded bg-secondary px-1 text-[10px] leading-3 text-text">
+          {nombresEtiquetas(tarea)}
+        </Text>
+      ) : null}
       <View className="flex-row items-center justify-between">
         <View className="flex-row items-center gap-1">
           {tarea.fechaLimite ? (
@@ -522,6 +528,10 @@ function ContenidoTarjeta({ tarea, flotante = false }: { tarea: Tarea; flotante?
       </View>
     </View>
   );
+}
+
+function nombresEtiquetas(tarea: Tarea): string {
+  return tarea.etiquetas.map((etiqueta) => etiqueta.nombre).join(', ');
 }
 
 function iniciales(nombre: string): string {

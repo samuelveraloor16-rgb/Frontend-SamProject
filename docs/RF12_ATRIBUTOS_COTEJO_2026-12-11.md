@@ -53,11 +53,37 @@ consultadas. Sin rediseño, dependencias ni configuración nativa nueva.
   con la interfaz local y QR existente (checksum conservado), sin escaneo físico.
   API LAN sin sesión responde401. Servicios existentes preservados sin reinicio.
 
+## Continuación del mismo bloque RF12: etiquetas en Kanban
+
+`screens/KanbanScreen.tsx` recibía etiquetas de la misma API de listado y no
+las presentaba. Ahora `ContenidoTarjeta` muestra sus nombres unidos por comas,
+en una línea secundaria institucional, truncable al final. La etiqueta accesible
+del botón incluye los nombres completos; abrir el detalle permite leerlos sin
+truncado. Tarjeta normal y flotante usan el mismo contenido. Sin etiquetas no
+se reserva fila ni se inventan datos. No se reutiliza el grupo multilínea de
+la lista porque rompería la altura fija del área de arrastre.
+
+Se conservan tarjeta/placeholder/flotante de108px, ancho, título de dos líneas,
+prioridad, fecha, iniciales y todos los callbacks/umbrales/guardas de gestos.
+Sin controles táctiles nuevos, consultas adicionales ni enriquecimiento de API.
+La fila compacta usa parte del espacio flexible del título, no una altura nueva.
+No se modifican semántica RF17 ni fórmulas de negocio.
+
+88/88 focales pasan (`rf12-kanban-etiquetas`, `jerarquia-tareas`,
+`rf12-rf13-rf09-movil`), más typecheck/ESLint src/diff-check PASS. Tres pruebas
+nuevas invocan las funciones reales con JSX y Gesture simulados: nombres,
+ausencia, accesibilidad completa, prioridad/fecha conservadas, dimensiones
+declaradas, click, callbacks inicio/movimiento/fin/finalización cancelada y
+deshabilitación del arrastre. La regresión existente prueba la guarda de
+apertura durante arrastre. No es ejecución nativa del gesto ni medición visual:
+layout con fuentes ampliadas, lectura de pantalla y QA física siguen pendientes.
+
 ## Pendientes originales conservados
 
 RF12 no queda aprobado globalmente: Kanban mantiene solo raíces, iniciales de
-responsable y apertura de subtareas mediante detalle; no expone etiquetas en sus
-tarjetas. Calendario no se modifica. RF16 conserva implementación existente;
+responsable y apertura de subtareas mediante detalle; sus etiquetas ahora sí
+se presentan con los límites de truncado descritos. Calendario no se modifica.
+RF16 conserva implementación existente;
 RF22 requiere coherencia real con el asistente cuando se autorice su validación.
 QA física general y RF07 siguen abiertos. Sin cambios en IA, auth/perfil/roles,
 servicios, CHECK v3, grants globales, adjuntos ni canales externos.
