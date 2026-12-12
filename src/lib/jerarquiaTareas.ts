@@ -1,6 +1,7 @@
 import type { SubtareaResumen, Tarea, TareaDetalle } from '../api/types';
 
-export type FilaTarea = SubtareaResumen & { subtareas?: number };
+// El resumen embebido no incluye etiquetas; la fila completa del listado sí.
+export type FilaTarea = SubtareaResumen & { subtareas?: number; etiquetas?: Tarea['etiquetas'] };
 export type GrupoTarea = { padre: Tarea; hijos: FilaTarea[] };
 
 /** Solo organiza los registros cargados. Nunca convierte una hija en raíz.

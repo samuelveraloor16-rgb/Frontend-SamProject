@@ -526,6 +526,57 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
   return host;
 }
 
+test('RF12 resumen de subtarea muestra prioridad y vencida del servidor, conserva apertura en archivado', () => {
+  for (const vencida of [true, false]) {
+    const h = pantalla('TareaDetalleScreen', { tareaId: 't1' });
+    h.queries.proyecto.data.archivado = true;
+    h.queries.tarea.data.subtareasDetalle = [{ id: 'sub1', titulo: 'Paso', estado: 'PENDIENTE',
+      prioridad: 'URGENTE', vencida, fechaLimite: null, responsable: null }];
+    h.render();
+    const fila = h.find(n => n.props.accessibilityLabel === 'Abrir subtarea Paso');
+    const contenido = JSON.stringify(fila);
+    assert.match(contenido, /"prioridad":"URGENTE"/);
+    assert.equal(contenido.includes('Vencida'), vencida);
+    fila.props.onPress();
+    assert.deepEqual(plain(h.navegaciones), [['push', 'TareaDetalle', { tareaId: 'sub1' }]]);
+    assert.equal(h.mutations.flatMap(m => m.enviados).length, 0);
+  }
+});
+
+test('RF12 API real con fetch simulado → jerarquía → etiquetas legibles en raíz y subtarea, sin IDs visibles', async () => {
+  const etiquetas = [{ id: 'etiqueta-interna', nombre: 'Entrega final', color: '#ffffff' },
+    { id: 'otra-interna', nombre: 'Revisión', color: '#000000' }];
+  responderFetch = async () => respuesta(200, { datos: [
+    { id: 'padre', titulo: 'Principal', proyectoId: 'p1', tareaPadreId: null, estado: 'PENDIENTE', prioridad: 'MEDIA', etiquetas, subtareas: 1 },
+    { id: 'hija', titulo: 'Paso', proyectoId: 'p1', tareaPadreId: 'padre', estado: 'HECHA', prioridad: 'ALTA', etiquetas: [etiquetas[1]], subtareas: 0 },
+  ], meta: { pagina: 1, totalPaginas: 1, total: 2 } });
+  const api = apiTareas();
+  const datos = await api.listarTareasProyecto('p1');
+  const grupo = jerarquia.organizarTareas(datos.datos).grupos[0];
+  const { TareaItem } = load('components/TareaItem', {
+    'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable' },
+    '@expo/vector-icons': { Ionicons: 'Ionicons' }, '../theme/colors': { colors: {} },
+    '../lib/format': { formatFechaLimite: x => x }, './PrioridadBadge': { PrioridadBadge: 'PrioridadBadge' },
+  });
+  function texts(node) {
+    if (!node || typeof node !== 'object') return [];
+    return [node.type === 'Text' ? node.props.children : null, ...Object.values(node).flatMap(texts)].flat().filter(x => typeof x === 'string');
+  }
+  for (const fila of [grupo.padre, ...grupo.hijos]) {
+    let abierta;
+    const tree = TareaItem({ tarea: fila, soloLectura: true, onAbrir: t => abierta = t.id, onCambiarEstado: () => assert.fail('Sin escritura') });
+    const visibles = texts(tree).join(' ');
+    for (const etiqueta of fila.etiquetas) assert.ok(visibles.includes(etiqueta.nombre));
+    assert.ok(!visibles.includes('interna'));
+    tree.props.children[1].props.onPress(); assert.equal(abierta, fila.id);
+  }
+  for (const etiquetas of [undefined, []]) {
+    const tree = TareaItem({ tarea: { ...grupo.hijos[0], etiquetas }, onCambiarEstado() {} });
+    assert.ok(!texts(tree).join(' ').includes('Revisión'));
+  }
+});
+
 function enviarAlta(host) {
   host.render();
   host.id('tarea-crear-titulo').props.onChangeText('Nueva');

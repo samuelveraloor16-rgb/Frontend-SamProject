@@ -44,7 +44,7 @@ implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
 | 09 | Completo técnico | Crear/editar/archivar/desarchivar/eliminar con confirmación. |
 | 10 | Completo técnico cliente, aprobación física pendiente | Ficha con nombre/descripción/fechas/miembros; creación/edición con selección paginada del espacio y reemplazo contractual de miembros del proyecto. Evidencia y límites: [RF10_MIEMBROS_PROYECTO_2026-12-11.md](RF10_MIEMBROS_PROYECTO_2026-12-11.md). No modifica roles del espacio ni responsables RF12. |
 | 11 | Completo técnico cliente | Progreso presentado desde servidor; no certifica igualdad tres superficies. |
-| 12 | Completo técnico formularios | Tareas/subtareas, responsable del espacio, etiquetas, prioridad/fecha. Presentación de cada atributo en todas las vistas no revalidada aquí. |
+| 12 | Completo técnico formularios; presentación parcial cotejada | Lista presenta nombres de etiquetas de tareas/subtareas; resumen de subtareas presenta prioridad y aviso textual de vencida, con apertura del detalle conservada en archivados. [Cotejo RF12/RF16/RF22](RF12_ATRIBUTOS_COTEJO_2026-12-11.md). Kanban conserva solo raíces y acceso a hijas mediante detalle; no se acredita cada atributo en todas las vistas ni QA física. |
 | 13 | Completo técnico | Captura de un campo a Bandeja y mover familia; pruebas de dos toques previas, sin nueva QA física. |
 | 14 | Completo técnico | Mutación estado, invalidación y lista/Kanban/progreso existentes. |
 | 15 | Completo técnico cliente | Vencida del backend destacada, no estado editable. |

@@ -104,6 +104,16 @@ export function TareaItem({ tarea, onCambiarEstado, onAbrir, soloLectura = false
             Responsable: {tarea.responsable.nombre}
           </Text>
         ) : null}
+        {tarea.etiquetas?.length ? (
+          <View className="mt-2 flex-row flex-wrap gap-1.5">
+            {tarea.etiquetas.map((etiqueta) => (
+              <Text key={etiqueta.id} accessibilityLabel={`Etiqueta: ${etiqueta.nombre}`}
+                className="rounded-full bg-secondary px-2 py-1 text-[12px] text-text">
+                {etiqueta.nombre}
+              </Text>
+            ))}
+          </View>
+        ) : null}
       </Pressable>
     </View>
   );

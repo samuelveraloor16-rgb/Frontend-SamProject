@@ -548,6 +548,10 @@ function DetalleContenido({
                         >
                           {sub.titulo}
                         </Text>
+                        <View className="mt-1 flex-row flex-wrap items-center gap-2">
+                          <PrioridadBadge prioridad={sub.prioridad} />
+                          {sub.vencida ? <Text className="rounded-full bg-[#FAE0DD] px-2 py-0.5 text-[11px] font-bold text-[#8C2F28]">Vencida</Text> : null}
+                        </View>
                         {sub.fechaLimite ? (
                           <Text
                             className={`mt-0.5 text-[11px] ${
