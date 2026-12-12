@@ -58,3 +58,46 @@ Lecturas previas: AGENTS raíz/local, DERCAS DOCX, Adicendum, contrato §11, fas
 - Sin builds/APK/exportaciones ni pruebas físicas Android/iOS, lectores de pantalla, texto grande o capturas visuales nativas. Layout con scroll, sin alturas fijas de texto ni truncamiento de contenido del panel; validación física pendiente.
 - No se tocaron backend (bloque1 local preservado), AdminWeb, contratos ni documentos de orquestación/diseño. Sin RF23, reportes/exportación, IA o ritmo.
 - RF19/RF20/RF21 y sus pendientes de aceptación/operación siguen abiertos; suite previa preservada. SMTP continúa no operativo: esta entrega no habilita correo, push ni migraciones reales.
+
+## Incremento de presentación — 11/12/2026
+
+Base comprobada: `7eddc9f5d1d879e240e4fd37b044902a28a12b44`, árbol limpio antes de editar. Solo cambios en `Frontend-SamProject`; sin backend, IA, AdminWeb, contratos, orquestación ni diseño. `docs/diseno/DESIGN.md` sigue sin existir; skill `frontend-design` aplicada conservando paleta y componentes.
+
+### Cotejo acotado del panel contra los cinco puntos
+
+| Punto | Estado | Detalle |
+| --- | --- | --- |
+| Progreso | Cubierto | `progreso` literal del backend como cifra, riel y `progressbar` con valor accesible; no se recalcula. |
+| Total de tareas y subtareas | Parcial | Solo existe el `total` compuesto de la población RF11 (tareas sin subtareas + subtareas). No hay conteos separados de tareas y subtareas en v1.8 §11: no se derivan de listados paginados ni se añaden campos/endpoint. Pendiente Backend. |
+| Pendientes / en curso / completadas / vencidas | Cubierto | Los cuatro valores literales; vencidas se marcaba solo como texto y ahora además como subconjunto visual. |
+| Gráficas y estadísticas existentes | Parcial | Barras de estado y progreso; sin serie histórica ni ritmo (no disponibles). Se añade composición pendiente/vencidas; no se introducen librerías ni cálculos nuevos. |
+| Composición, estado vacío y avisos | Reforzado | Texto de población explícito, vacío real más claro, aviso de no tiempo real y ritmo no disponible conservados. |
+
+### Cambios de presentación (solo `PanelProyectoScreen.tsx`)
+
+- Bloque «Trabajo pendiente y vencidas»: riel con tramo de trabajo pendiente medido sobre el `total` del backend y banda interior de vencidas. La banda se rotula como subconjunto ya incluido que no se suma; el texto aclara que no es un estado adicional y que no se recalculan porcentajes ni métricas.
+- Leyendas con cifras crudas («Trabajo pendiente: N de total», «Vencidas: N · subconjunto ya incluido, no se suma») y contenedor accesible con etiqueta que declara conjunto y subconjunto; los elementos puramente gráficos quedan ocultos a lectores de pantalla.
+- Composición de la población reforzada en progreso y en «Tareas por estado»: tareas sin subtareas y cada subtarea; una tarea con subtareas no se cuenta aparte.
+- Estado vacío solo tras `total: 0` confirmado, explicitando que el servidor confirma cero pendientes, en curso y vencidas.
+- Nota de ritmo ampliada a «no disponible; este panel no calcula ni estima fechas».
+- Geometría centralizada en `ancho(valor, base)` con base 0 → 0 y acotado 0–100, sin crear valores de negocio.
+
+### Verificaciones de este incremento
+
+| Comando | Resultado |
+| --- | --- |
+| `node --test tests/rf22-panel.test.cjs` | 15/15 pasan (13 previas + 2 nuevas) |
+| `node --test tests/presentacion-segura.test.cjs` | 11/11 pasan (regresión directa del panel) |
+| `npm run typecheck` | Correcto |
+| `npx eslint src` | Correcto, sin errores |
+| `git diff --check` | Correcto; aviso LF→CRLF por configuración previa |
+
+Las dos pruebas nuevas acreditan etiqueta accesible del conjunto/subconjunto, leyendas literales, anchuras como geometría (`67/81` y `4/67`), único porcentaje visible (el del backend) y ausencia de banda, porcentajes derivados o `NaN` con población cero. No se ejecutaron fixtures de base de datos, E2E Android ni QA física.
+
+### Límites que siguen abiertos
+
+- Desglose separado tarea/subtarea: no existe en el contrato canónico; requiere decisión y campos de Backend. No implementado aquí.
+- Igualdad numérica móvil/asistente/AdminWeb: no certificada; no se ejecutaron las tres superficies sobre la misma instantánea.
+- Ritmo y estimación: no disponibles por contrato; el panel no los simula.
+- QA física, lectores de pantalla reales y capturas nativas: pendientes.
+

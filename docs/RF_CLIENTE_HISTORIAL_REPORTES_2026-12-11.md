@@ -54,7 +54,7 @@ implementada/acreditada. No se atribuyen las pruebas anteriores a este turno.
 | 19 | Completo técnico, QA física pendiente | Comentarios/menciones y marcado individual conservados; bandeja abre los cinco eventos existentes con revalidación. Backend acredita productores en PG QA aislado; cliente nuevo solo probado con transporte simulado. |
 | 20 | Parcial | Recordatorios internos automáticos desplegados por Backend57529b1, sin equivalencia a push nativa. FCM/APNs, development build y entrega con app cerrada Android/iOS pendientes. |
 | 21 | Parcial | Bandeja/filtros servidor/paginación/refresco foco-foreground e indicador `meta.total` backend. Internos siempre activos, preferencias externas conservadas y ocultas; correo/dispositivo no disponibles. [Evidencia RF19–21](RF19_RF21_BANDEJA_2026-12-11.md). |
-| 22 | Parcial global | Panel con métricas/gráficas servidor; igualdad móvil/IA/AdminWeb no certificada. Ritmo público no disponible. |
+| 22 | Parcial global | Panel móvil con progreso, total, pendientes/en curso/completadas y vencidas canónicas; vencidas se presentan como subconjunto visual no sumable del trabajo pendiente y el estado vacío real se explicita. Sin desglose separado tarea/subtarea en el contrato v1.8 §11 (pendiente Backend) y sin ritmo. Igualdad móvil/IA/AdminWeb no certificada. |
 | 23 | Completo técnico cliente | Descarga binaria PDF/CSV, compartir, cancelar, errores y temporales existentes; regresiones nuevas pasan, sin hoja nativa real. |
 | 24 | Parcial | Chat por proyecto; entrada por espacio no acreditada. IA no modificada. |
 | 25 | Parcial global | Presentación de herramientas existente; cobertura/igualdad general no certificada, IA pausada. |

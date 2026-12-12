@@ -157,6 +157,26 @@ test('UI hosts simulados: cifras backend sin recálculo, barras solo geometría 
   const zero=render(MetricasPanel({metricas:{...metricas(),total:0,hechas:0,pendientes:0,enCurso:0,trabajoPendiente:0,vencidas:0,progreso:0}}));
   assert.ok(text(zero).includes('aún no tiene tareas')); assert.ok(!JSON.stringify(zero).includes('NaN'));
 });
+test('RF22 presentación: vencidas como subconjunto no sumable del trabajo pendiente, con etiqueta derivada', () => {
+  const {MetricasPanel}=uiModule(); const tree=render(MetricasPanel({metricas:metricas()})); const all=nodes(tree), t=text(tree);
+  const grupo=all.find(n=>typeof n.props.accessibilityLabel==='string'&&n.props.accessibilityLabel.startsWith('Trabajo pendiente:'));
+  assert.ok(grupo,'grupo accesible del trabajo pendiente');
+  assert.match(grupo.props.accessibilityLabel,/Trabajo pendiente: 67 de 81/);
+  assert.match(grupo.props.accessibilityLabel,/Vencidas: 4/);
+  assert.match(grupo.props.accessibilityLabel,/no se suman/);
+  for(const expected of ['Trabajo pendiente: 67 de 81','Vencidas: 4 · subconjunto ya incluido, no se suma','El total cuenta tareas sin subtareas y cada subtarea','una tarea con subtareas no se cuenta aparte','no un estado adicional','Ritmo semanal no disponible','no se recalculan porcentajes']) assert.ok(t.includes(expected),expected);
+  const widths=all.flatMap(n=>Array.isArray(n.props.style)?n.props.style:[n.props.style]).map(s=>s&&s.width).filter(Boolean);
+  assert.ok(widths.includes(`${67/81*100}%`)); assert.ok(widths.includes(`${4/67*100}%`));
+  // El único porcentaje visible es el que entrega el backend; el resto es geometría sin texto derivado.
+  assert.equal((t.match(/%/g)||[]).length,1);
+});
+test('RF22 presentación: población vacía real no inventa banda, porcentajes ni NaN', () => {
+  const zero={...metricas(),total:0,hechas:0,pendientes:0,enCurso:0,trabajoPendiente:0,vencidas:0,progreso:0};
+  const {MetricasPanel}=uiModule(); const tree=render(MetricasPanel({metricas:zero})), t=text(tree), all=nodes(tree);
+  for(const expected of ['sin pendientes, en curso ni vencidas','Trabajo pendiente: 0 de 0','Vencidas: 0']) assert.ok(t.includes(expected),expected);
+  assert.ok(!JSON.stringify(tree).includes('NaN'));
+  assert.equal(all.filter(n=>n.props.style&&String(n.props.style.width||'').includes('NaN')).length,0);
+});
 test('navegación registrada/conectada y ciclo foco/AppState/sesión declarado; no cache RF11 ni mutaciones', () => {
   const nav=fs.readFileSync('src/navigation/AppNavigator.tsx','utf8'), types=fs.readFileSync('src/navigation/types.ts','utf8'), project=fs.readFileSync('src/screens/ProyectoScreen.tsx','utf8'), ui=fs.readFileSync('src/screens/PanelProyectoScreen.tsx','utf8');
   assert.ok(nav.includes('<Stack.Screen name="PanelProyecto" component={PanelProyectoScreen} />'));
