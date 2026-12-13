@@ -79,6 +79,15 @@ test('validación de shape/rangos sin reconstruir relaciones backend', () => {
   }
   assert.throws(()=>api.validarMetricas(null,'p'));
 });
+test('extensión RF22: pareja completa válida, ceros y ausencia o datos incompletos/inválidos', () => {
+  const base=metricas();
+  for (const pair of [{tareasPrincipales:2,subtareas:2},{tareasPrincipales:0,subtareas:0},{tareasPrincipales:100,subtareas:200}]) {
+    assert.deepEqual(plain(api.validarMetricas({...base,total:81,...pair},'p')),{...base,...pair});
+  }
+  for (const pair of [{},{tareasPrincipales:2},{subtareas:0},{tareasPrincipales:2,subtareas:null},{tareasPrincipales:-1,subtareas:2},{tareasPrincipales:1.5,subtareas:2},{tareasPrincipales:'2',subtareas:2},{tareasPrincipales:2,subtareas:Infinity},{tareasPrincipales:Number.MAX_SAFE_INTEGER+1,subtareas:0}]) {
+    assert.deepEqual(plain(api.validarMetricas({...base,...pair},'p')),base);
+  }
+});
 test('carga sin defaults, métricas literales independientes de RF11 metadata y archivo real solo lectura', async () => {
   const s=setup(); assert.equal(s.c.getSnapshot().metricas,null);
   s.project(async()=>proyecto('p',true)); const d=deferred(); s.metrics(()=>d.promise);
@@ -147,6 +156,17 @@ function uiModule(extra={}) {
     '../theme/colors':{colors:{primary:'#245B4A',secondary:'#DCE9DF',tertiary:'#D5C78E',background:'#F7F8F5',text:'#34413A'}},...extra,
   });
 }
+test('RF22 desglose literal independiente del total, compatible con runtime previo y cero', () => {
+  const {MetricasPanel}=uiModule();
+  const muestra = pair => text(render(MetricasPanel({metricas:api.validarMetricas({...metricas(),total:3,hechas:1,pendientes:2,enCurso:0,trabajoPendiente:2,vencidas:0,progreso:33.3,...pair},'p')})));
+  const completo=muestra({tareasPrincipales:2,subtareas:2});
+  for(const s of ['Tareas principales: 2','Subtareas: 2','Total: 3','33.3%','incluyen las que tienen subtareas','no es la suma']) assert.ok(completo.includes(s),s);
+  for(const pair of [{},{tareasPrincipales:2},{tareasPrincipales:2,subtareas:-1}]) {
+    const t=muestra(pair); assert.ok(t.includes('Desglose de tareas y subtareas no disponible.')); assert.ok(!t.includes('Tareas principales: 0')); assert.ok(t.includes('Total: 3'));
+  }
+  const zero=text(render(MetricasPanel({metricas:api.validarMetricas({...metricas(),total:0,hechas:0,pendientes:0,enCurso:0,trabajoPendiente:0,vencidas:0,progreso:0,tareasPrincipales:0,subtareas:0},'p')})));
+  assert.ok(zero.includes('Tareas principales: 0')); assert.ok(zero.includes('Subtareas: 0'));
+});
 test('UI hosts simulados: cifras backend sin recálculo, barras solo geometría y progreso accesible', () => {
   const {MetricasPanel}=uiModule(); const tree=render(MetricasPanel({metricas:metricas()})), t=text(tree), all=nodes(tree);
   for(const expected of ['73.4%','12 completadas','Total: 81','Pendientes (sin iniciar): 21','En curso: 8','Completadas: 12','Trabajo pendiente: 67','Vencidas: 4','Actualizado:','Ritmo semanal no disponible','no un estado adicional']) assert.ok(t.includes(expected),expected);

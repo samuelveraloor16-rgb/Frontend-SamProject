@@ -87,3 +87,15 @@ RF16 conserva implementación existente;
 RF22 requiere coherencia real con el asistente cuando se autorice su validación.
 QA física general y RF07 siguen abiertos. Sin cambios en IA, auth/perfil/roles,
 servicios, CHECK v3, grants globales, adjuntos ni canales externos.
+
+## Cotejo posterior acotado
+
+DERCAS RF12 pide crear tareas y subtareas con responsable, prioridad, etiquetas y
+fecha límite, y que aparezcan en todas las vistas del proyecto. Formularios,
+lista y Kanban ya tratados arriba; calendario tiene fila propia con prioridad,
+etiquetas y responsable. Kanban muestra raíces y accede a hijas por detalle;
+no se ha acreditado presencia directa de cada subtarea en todas las vistas.
+Este cotejo no permite identificar una corrección pequeña y segura adicional sin
+alterar el comportamiento o los gestos, por lo que no se modificó RF12. Quedan
+pendientes la comprobación completa por vista, datos y QA física; no se declara
+aceptación global ni se repiten las correcciones de etiquetas ya publicadas.

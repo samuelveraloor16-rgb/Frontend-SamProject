@@ -1,4 +1,4 @@
-/** RF22, contrato v1.8 §11. Sin caché ni cálculo de métricas en el cliente. */
+/** RF22, contrato v1.8.2 §11. Sin caché ni cálculo de métricas en el cliente. */
 import { ApiRequestError, request } from './client';
 import type { Proyecto } from './types';
 
@@ -6,6 +6,7 @@ export type MetricasProyecto = {
   proyectoId: string; calculadoEn: string;
   total: number; hechas: number; pendientes: number; enCurso: number;
   trabajoPendiente: number; vencidas: number; progreso: number;
+  tareasPrincipales?: number; subtareas?: number;
 };
 
 /** Plazo incluye cabeceras y cuerpo. Bearer capturado, sin invalidación global. */
@@ -37,5 +38,12 @@ export function validarMetricas(data: MetricasProyecto, proyectoId: string): Met
     if (!Number.isSafeInteger(data[campo]) || data[campo] < 0 || (campo !== 'total' && data[campo] > data.total)) throw new Error('Conteo inválido');
   }
   if (typeof data.progreso !== 'number' || !Number.isFinite(data.progreso) || data.progreso < 0 || data.progreso > 100) throw new Error('Progreso inválido');
-  return { ...data };
+  // El runtime anterior no envía la extensión. Una respuesta parcial o inválida
+  // tampoco acredita el desglose completo; no afecta al corte canónico anterior.
+  const { tareasPrincipales, subtareas, ...base } = data;
+  if (Number.isSafeInteger(tareasPrincipales) && (tareasPrincipales as number) >= 0 &&
+      Number.isSafeInteger(subtareas) && (subtareas as number) >= 0) {
+    return { ...base, tareasPrincipales, subtareas };
+  }
+  return base;
 }

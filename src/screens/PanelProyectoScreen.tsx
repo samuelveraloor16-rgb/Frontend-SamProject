@@ -63,6 +63,14 @@ export function MetricasPanel({ metricas: m }: { metricas: MetricasProyecto }) {
       <Text style={styles.note}>El total cuenta tareas sin subtareas y cada subtarea.</Text>
     </View>
     <Text style={styles.note}>Actualizado: {new Date(m.calculadoEn).toLocaleString('es')}</Text>
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={styles.heading}>Tareas y subtareas</Text>
+      {m.tareasPrincipales !== undefined && m.subtareas !== undefined ? <>
+        <Text style={styles.body}>Tareas principales: {m.tareasPrincipales}</Text>
+        <Text style={styles.body}>Subtareas: {m.subtareas}</Text>
+        <Text style={styles.note}>Las tareas principales incluyen las que tienen subtareas. El total de avance no cuenta esos padres aparte, por lo que no es la suma de estas cifras.</Text>
+      </> : <Text style={styles.body}>Desglose de tareas y subtareas no disponible.</Text>}
+    </View>
     {m.total === 0 && <Text accessibilityLiveRegion="polite" style={styles.archive}>Este proyecto aún no tiene tareas contables: el servidor confirma total 0, sin pendientes, en curso ni vencidas.</Text>}
     <View style={styles.section}>
       <Text accessibilityRole="header" style={styles.heading}>Tareas por estado</Text>

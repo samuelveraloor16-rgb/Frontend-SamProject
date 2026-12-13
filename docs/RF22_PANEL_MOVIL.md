@@ -1,5 +1,29 @@
 # RF22 — Panel móvil por proyecto (entrega local, 26/11/2026)
 
+## Actualización v1.8.2 — extensión compatible
+
+La nota histórica inferior sobre ausencia de desglose queda superada en fuente:
+Backend público `3f93e50` y contrato §11 v1.8.2 añaden dos conteos descriptivos
+al mismo GET. El runtime anterior **no tiene la extensión desplegada**: hasta un
+despliegue futuro el panel indica «Desglose de tareas y subtareas no disponible».
+La pareja solo se muestra si ambos son enteros seguros no negativos; ausencias,
+respuestas parciales o valores inválidos no inventan ceros ni impiden presentar
+el resto válido. La pareja 0/0 real sí se muestra. No se compara con `total`.
+
+«Tareas principales» incluye padres con subtareas; «Subtareas» cuenta hijas.
+El total y progreso siguen contando unidades de trabajo, excluyendo padres con
+subtareas. Por ello no se presenta la suma como total. Sin nuevos endpoints ni
+cálculos de negocio. Visualmente se reutilizan textos y sección del panel, sin
+rediseño. Pruebas focales con transporte y hosts simulados cubren caso 2/2/3,
+cero, runtime antiguo, incompletos, inválidos y errores existentes. No acreditan
+render nativo, despliegue ni igualdad móvil/asistente/AdminWeb. Ritmo sigue no
+disponible y RF29–34 retirados no se reactivan.
+
+Validación de esta actualización: `node --test tests/rf22-panel.test.cjs
+tests/presentacion-segura.test.cjs` 28/28; `npm run typecheck` y `npx eslint src`
+sin errores. `npm run lint` global falla por 11 errores `no-undef` en scripts
+preexistentes de `.artifacts`, ajenos a este cambio. No se ejecutó QA física.
+
 Base comprobada: `fb6df597f806f1beccf7ece596f1ab9fcde2e066`, árbol inicialmente limpio. Solo cambios en Frontend-SamProject; sin staging, commit ni push.
 
 ## Archivos
@@ -100,4 +124,3 @@ Las dos pruebas nuevas acreditan etiqueta accesible del conjunto/subconjunto, le
 - Igualdad numérica móvil/asistente/AdminWeb: no certificada; no se ejecutaron las tres superficies sobre la misma instantánea.
 - Ritmo y estimación: no disponibles por contrato; el panel no los simula.
 - QA física, lectores de pantalla reales y capturas nativas: pendientes.
-
