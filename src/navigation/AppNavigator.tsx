@@ -9,6 +9,7 @@ import { RegistroScreen } from '../screens/RegistroScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { NotificacionesScreen } from '../screens/NotificacionesScreen';
 import { BandejaTabScreen } from '../screens/BandejaTabScreen';
+import { MiDiaScreen } from '../screens/MiDiaScreen';
 import { EspacioScreen } from '../screens/EspacioScreen';
 import { MiembrosEspacioScreen } from '../screens/MiembrosEspacioScreen';
 import { ProyectoScreen } from '../screens/ProyectoScreen';
@@ -34,7 +35,7 @@ import type { PrincipalTabParamList, RootStackParamList } from './types';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<PrincipalTabParamList>();
 
-/** Pestañas principales (autenticadas): Inicio y Bandeja. */
+/** Inicio, Bandeja y experimento Mi día; tarea rápida conserva su acceso. */
 function PrincipalTabs() {
   return (
     <Tabs.Navigator
@@ -46,7 +47,7 @@ function PrincipalTabs() {
         tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
         tabBarIcon: ({ color, size }) => (
           <Ionicons
-            name={route.name === 'Inicio' ? 'home-outline' : 'file-tray-outline'}
+            name={route.name === 'Inicio' ? 'home-outline' : route.name === 'MiDia' ? 'sunny-outline' : 'file-tray-outline'}
             size={size}
             color={color}
           />
@@ -55,6 +56,7 @@ function PrincipalTabs() {
     >
       <Tabs.Screen name="Inicio" component={HomeScreen} />
       <Tabs.Screen name="Bandeja" component={BandejaTabScreen} options={{ title: 'Bandeja' }} />
+      <Tabs.Screen name="MiDia" component={MiDiaScreen} options={{ title: 'Mi día' }} />
     </Tabs.Navigator>
   );
 }

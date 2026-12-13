@@ -3,6 +3,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 export type PrincipalTabParamList = {
   Inicio: undefined;
   Bandeja: undefined;
+  MiDia: undefined;
 };
 
 export type RootStackParamList = {
