@@ -9,7 +9,7 @@ function load(file, requireModule) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
-  } }).outputText, { exports, require: requireModule, Error, Promise });
+  } }).outputText, { exports, require: requireModule, Error, Promise, __DEV__: false });
   return exports;
 }
 const { SessionController } = load('src/auth/SessionController.ts', name => { throw Error(name); });
@@ -65,12 +65,13 @@ function navigator(controller) {
     if (name === '@react-navigation/native-stack') return { createNativeStackNavigator: () => ({ Navigator: 'Stack', Screen: 'Screen' }) };
     if (name === '@react-navigation/bottom-tabs') return { createBottomTabNavigator: () => ({}) };
     if (name === '@expo/vector-icons') return {};
+    if (name === 'expo-constants') return { __esModule: true, default: {} };
     if (name === '../auth/AuthContext') return { useAuth: () => ({ ...controller.getSnapshot(),
       revalidar: controller.revalidar, reintentarBorrado: controller.retryCleanup,
       salirLocal: async message => { exits++; await controller.salirLocal(message); },
       capturarSesion: controller.capturarSesion, esSesionActual: controller.esSesionActual, push: {},
     }) };
-    if (name === '../lib/resetLink') return { ResetLinkCoordinator: class {} };
+    if (name === '../lib/resetLink') return { ResetLinkCoordinator: class {}, resolveExpoGoResetBase: () => null };
     if (name === '../theme/colors') return { colors: {} };
     if (name === '../components/PrimaryButton') return { PrimaryButton: 'PrimaryButton' };
     if (name.startsWith('../screens/')) return screens;

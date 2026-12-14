@@ -4,6 +4,7 @@ import { NavigationContainer, createNavigationContainerRef, type LinkingOptions 
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { LoginScreen } from '../screens/LoginScreen';
 import { RegistroScreen } from '../screens/RegistroScreen';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -28,7 +29,7 @@ import { InvitacionesScreen } from '../screens/InvitacionesScreen';
 import { RecuperarScreen, ResetScreen } from '../screens/RecuperacionScreen';
 import { PerfilScreen, CambiarContrasenaScreen } from '../screens/PerfilScreen';
 import { PrimaryButton } from '../components/PrimaryButton';
-import { parseResetLink, ResetLinkCoordinator, type ResetLinkState } from '../lib/resetLink';
+import { parseResetLink, resolveExpoGoResetBase, ResetLinkCoordinator, type ResetLinkState } from '../lib/resetLink';
 import { useAuth } from '../auth/AuthContext';
 import { colors } from '../theme/colors';
 import type { PrincipalTabParamList, RootStackParamList } from './types';
@@ -62,11 +63,16 @@ function PrincipalTabs() {
   );
 }
 
-/** Deep links samproject:// (invitación, reset, etc.). */
+const expoGoResetBase = resolveExpoGoResetBase({
+  development: __DEV__, executionEnvironment: Constants.executionEnvironment,
+  expoVersion: Constants.expoVersion, hostUri: Constants.expoConfig?.hostUri,
+});
+
+/** Reset se consume fuera del estado de navegación, incluido Expo Go actual. */
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['samproject://'],
-  async getInitialURL() { const url = await Linking.getInitialURL(); return url && !parseResetLink(url) ? url : null; },
-  subscribe(listener) { const sub = Linking.addEventListener('url', ({ url }) => { if (!parseResetLink(url)) listener(url); }); return () => sub.remove(); },
+  async getInitialURL() { const url = await Linking.getInitialURL(); return url && !parseResetLink(url, expoGoResetBase) ? url : null; },
+  subscribe(listener) { const sub = Linking.addEventListener('url', ({ url }) => { if (!parseResetLink(url, expoGoResetBase)) listener(url); }); return () => sub.remove(); },
   config: {
     screens: {
       Principal: {
@@ -109,13 +115,13 @@ export function AppNavigator() {
   };
   const [navigationRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
   useEffect(() => () => push.setNavigator(null), [push]);
-  const coordinator = useRef(new ResetLinkCoordinator());
+  const coordinator = useRef(new ResetLinkCoordinator(expoGoResetBase));
   const [reset, setReset] = useState<ResetLinkState | null>(null);
   const [recuperar, setRecuperar] = useState(false);
   useEffect(() => {
     let activo = true;
     const handle = (url: string, initial = false) => {
-      const parsed = parseResetLink(url);
+      const parsed = parseResetLink(url, expoGoResetBase);
       if (!parsed) return;
       setRecuperar(false); setReset(coordinator.current.receive(url, initial));
     };
