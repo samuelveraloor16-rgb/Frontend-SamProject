@@ -17,7 +17,13 @@ export type CrearProyectoInput = {
   fechaInicio?: string;
   fechaFin?: string;
   miembros?: string[];
-};
+} & ({ plantillaId: string; plantillaVersion: string } | { plantillaId?: never; plantillaVersion?: never });
+
+export type CatalogoPlantillas = { version: string; plantillas: { id: string; nombre: string; tareas: string[] }[] };
+
+export function obtenerPlantillas(signal?: AbortSignal): Promise<CatalogoPlantillas> {
+  return request('/plantillas-proyectos', { signal });
+}
 
 export function crearProyecto(
   espacioId: string,

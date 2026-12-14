@@ -108,20 +108,22 @@ test('archivado no monta selector y sesión cambiada no puede guardar selección
 });
 function crearHarness() {
   const react = hooks(), sent = [], keys = [], created = []; let options, valid = true, version = 1;
+  class ApiRequestError extends Error { constructor(statusCode) { super(); this.statusCode = statusCode; } }
   const noop = {};
   const C = load('screens/EspacioScreen.tsx', {
     react, 'react/jsx-runtime': jsx, 'react-native': { ...hosts, Platform: { OS: 'android' } }, '@expo/vector-icons': noop,
     '@react-navigation/native': noop,
-    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: x => keys.push(plain(x.queryKey)) }), useMutation: o => { options = o; return { isPending: false, mutate: x => sent.push(x) }; } },
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: x => keys.push(plain(x.queryKey)) }), useMutation: o => { options = o; return { isPending: false, mutate: x => sent.push(x), reset() {} }; } },
     '../api/espacios': noop, '../api/proyectos': { crearProyecto: async (...a) => a }, '../components/ProyectosArchivados': noop,
     '../components/SelectorMiembrosProyecto': { SelectorMiembrosProyecto: 'Selector' },
+    '../components/SelectorPlantillaProyecto': { SelectorPlantillaProyecto: 'SelectorPlantilla' },
     '../lib/fechaEntrada': { entradaAIso: s => /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) ? `${s}T00:00:00.000Z` : null },
     '../lib/accionesProyecto': { resultadoIncierto: e => e.statusCode >= 500 }, '../api/tokenStorage': { getTokenVersion: () => version },
-    '../api/client': { mensajeDeError: () => 'Error' }, '../theme/colors': noop, '../components/ScreenHeader': noop,
+    '../api/client': { ApiRequestError, mensajeDeError: () => 'Error' }, '../theme/colors': noop, '../components/ScreenHeader': noop,
     '../components/EmptyState': noop, '../components/ProgresoBar': noop, '../components/NombreEspacioForm': noop,
     '../lib/espacios': noop, '../lib/useGuardaContexto': { useGuardaContexto: () => ({ capturar: () => () => valid }) }, '../auth/AuthContext': noop,
   }).CrearProyectoModal;
-  return { render: () => { react.reset(); return C({ visible: true, espacioId: 'e', onCerrar() {}, onCreado: x => created.push(x) }); }, sent, keys, created, invalidate: () => { valid = false; }, setVersion: x => { version = x; }, get options() { return options; } };
+  return { render: () => { react.reset(); return C({ visible: true, espacioId: 'e', onCerrar() {}, onCreado: x => created.push(x) }); }, sent, keys, created, ApiRequestError, invalidate: () => { valid = false; }, setVersion: x => { version = x; }, get options() { return options; } };
 }
 test('creación permite fechas y selección opcionales con API existente, doble toque protegido', async () => {
   const h = crearHarness(); find(h.render(), 'Nombre del proyecto').props.onChangeText('Nuevo');
@@ -134,14 +136,25 @@ test('creación permite fechas y selección opcionales con API existente, doble 
   assert.deepEqual(plain(result), ['e', { nombre: 'Nuevo', fechaInicio: '2026-12-01T00:00:00.000Z', fechaFin: '2026-12-20T00:00:00.000Z', miembros: [bob.id] }]);
   h.options.onSuccess(proyecto, h.sent[0]); assert.deepEqual(h.created, ['p']); assert.ok(h.keys.some(k => k[0] === 'proyectos'));
 });
-test('creación sin tocar miembros omite campo, valida fechas; resultado tardío solo invalida caché', async () => {
+test('plantillas: conserva versión exacta y 409 exige elección explícita sin reenvío', async () => {
+  const h = crearHarness(), version = 'a'.repeat(64);
+  find(h.render(), 'Nombre del proyecto').props.onChangeText('Nuevo');
+  all(h.render()).find(x => x.type === 'SelectorPlantilla').props.onChange({ id: 'tesis', version });
+  let tree = h.render(); find(tree, 'Crear proyecto').props.onPress();
+  assert.deepEqual(plain(await h.options.mutationFn(h.sent[0])), ['e', { nombre: 'Nuevo', plantillaId: 'tesis', plantillaVersion: version }]);
+  h.options.onError(new h.ApiRequestError(409), h.sent[0]); h.options.onSettled();
+  tree = h.render(); assert.equal(h.sent.length, 1); assert.equal(find(tree, 'Crear proyecto').props.disabled, true);
+  const selector = all(tree).find(x => x.type === 'SelectorPlantilla'); assert.equal(selector.props.generacion, 1); assert.equal(selector.props.valor, null);
+  selector.props.onChange(null); tree = h.render(); assert.equal(find(tree, 'Crear proyecto').props.disabled, false);
+});
+test('creación sin tocar miembros omite campo, valida fechas y descarta resultado tardío', async () => {
   const h = crearHarness(); find(h.render(), 'Nombre del proyecto').props.onChangeText('Nuevo');
   let tree = h.render(); assert.deepEqual(plain(await h.options.mutationFn({})), ['e', { nombre: 'Nuevo' }]);
   find(tree, 'Inicio del proyecto (AAAA-MM-DD, opcional)').props.onChangeText('incorrecta'); tree = h.render(); assert.equal(find(tree, 'Crear proyecto').props.disabled, true);
   find(tree, 'Inicio del proyecto (AAAA-MM-DD, opcional)').props.onChangeText('2026-12-20'); find(tree, 'Fin del proyecto (AAAA-MM-DD, opcional)').props.onChangeText('2026-12-01');
   tree = h.render(); assert.equal(find(tree, 'Crear proyecto').props.disabled, true);
   find(tree, 'Fin del proyecto (AAAA-MM-DD, opcional)').props.onChangeText(''); tree = h.render();
-  find(tree, 'Crear proyecto').props.onPress(); h.invalidate(); h.options.onSuccess(proyecto, h.sent[0]); assert.equal(h.created.length, 0); assert.ok(h.keys.length);
+  find(tree, 'Crear proyecto').props.onPress(); h.invalidate(); h.options.onSuccess(proyecto, h.sent[0]); assert.equal(h.created.length, 0); assert.equal(h.keys.length, 0);
 });
 test('creación resultado incierto bloquea reenvío y una sesión nueva no revive callback viejo', () => {
   const h = crearHarness(); find(h.render(), 'Nombre del proyecto').props.onChangeText('Nuevo');

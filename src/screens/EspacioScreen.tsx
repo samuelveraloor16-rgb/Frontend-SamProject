@@ -20,10 +20,11 @@ import { obtenerEspacio } from '../api/espacios';
 import { crearProyecto, listarProyectos } from '../api/proyectos';
 import { ProyectosArchivados } from '../components/ProyectosArchivados';
 import { SelectorMiembrosProyecto } from '../components/SelectorMiembrosProyecto';
+import { SelectorPlantillaProyecto, type PlantillaElegida } from '../components/SelectorPlantillaProyecto';
 import { entradaAIso } from '../lib/fechaEntrada';
 import { resultadoIncierto } from '../lib/accionesProyecto';
 import { getTokenVersion } from '../api/tokenStorage';
-import { mensajeDeError } from '../api/client';
+import { ApiRequestError, mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
 import type { Proyecto, RolEspacio } from '../api/types';
@@ -256,7 +257,7 @@ export function EspacioScreen() {
       />
 
       {modalProyecto ? <CrearProyectoModal
-        key={`${auth.usuario?.id}:${espacioId}`}
+        key={`${auth.usuario?.id}:${espacioId}:${getTokenVersion()}`}
         visible={modalProyecto}
         espacioId={espacioId}
         onCerrar={() => setModalProyecto(false)}
@@ -289,6 +290,9 @@ export function CrearProyectoModal({
   const [miembros, setMiembros] = useState<Proyecto['miembros']>([]);
   const [miembrosModificados, setMiembrosModificados] = useState(false);
   const [incierto, setIncierto] = useState(false);
+  const [plantilla, setPlantilla] = useState<PlantillaElegida>(null);
+  const [catalogoGeneracion, setCatalogoGeneracion] = useState(0);
+  const [revision, setRevision] = useState(false);
   const ocupado = useRef(false);
   const version = getTokenVersion();
   const contexto = useGuardaContexto(`${espacioId}:${version}`);
@@ -299,6 +303,7 @@ export function CrearProyectoModal({
     : inicio && fin && Date.parse(fin) < Date.parse(inicio) ? 'La fecha de fin no puede ser anterior al inicio.' : null;
 
   const crear = useMutation({
+    retry: false,
     mutationFn: (_op: { vigente: () => boolean }) =>
       crearProyecto(espacioId, {
         nombre: nombre.trim(),
@@ -306,18 +311,24 @@ export function CrearProyectoModal({
         fechaInicio: inicio || undefined,
         fechaFin: fin || undefined,
         ...(miembrosModificados ? { miembros: miembros.map(m => m.id) } : {}),
+        ...(plantilla ? { plantillaId: plantilla.id, plantillaVersion: plantilla.version } : { plantillaId: undefined, plantillaVersion: undefined }),
       }),
     onSuccess: (proyecto, op) => {
-      void queryClient.invalidateQueries({ queryKey: ['proyectos', espacioId] });
       if (!op.vigente()) return;
+      void queryClient.invalidateQueries({ queryKey: ['proyectos', espacioId] });
       setNombre('');
       setDescripcion('');
       onCreado(proyecto.id);
     },
-    onError: (e, op) => { if (op.vigente() && resultadoIncierto(e)) setIncierto(true); },
+    onError: (e, op) => {
+      if (!op.vigente()) return;
+      if (e instanceof ApiRequestError && e.statusCode === 409 && plantilla) {
+        setPlantilla(null); setRevision(true); setCatalogoGeneracion(n => n + 1);
+      } else if (resultadoIncierto(e)) setIncierto(true);
+    },
     onSettled: () => { ocupado.current = false; },
   });
-  const valido = nombre.trim().length >= 2 && !errorFecha && !incierto;
+  const valido = nombre.trim().length >= 2 && !errorFecha && !incierto && !revision;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCerrar}>
@@ -354,8 +365,10 @@ export function CrearProyectoModal({
           <TextInput accessibilityLabel="Fin del proyecto (AAAA-MM-DD, opcional)" placeholder="Fin (AAAA-MM-DD, opcional)" value={fechaFin} onChangeText={setFechaFin} className="mb-3 mt-3 min-h-[48px] rounded-xl border border-secondary bg-white px-4 text-text" />
           <Text className="mb-3 text-[13px] text-text">El creador se añade automáticamente como miembro del proyecto.</Text>
           <SelectorMiembrosProyecto espacioId={espacioId} valor={miembros} disabled={crear.isPending || incierto} onChange={personas => { setMiembros(personas); setMiembrosModificados(true); }} />
+          {revision ? <Text accessibilityLiveRegion="polite" className="mb-2 text-text">El catálogo cambió. Revisa las plantillas actualizadas y elige de nuevo, o elige comenzar desde cero.</Text> : null}
+          <SelectorPlantillaProyecto espacioId={espacioId} generacion={catalogoGeneracion} valor={plantilla} disabled={crear.isPending || incierto} onChange={v => { setPlantilla(v); setRevision(false); crear.reset(); }} />
           {errorFecha || incierto ? <Text accessibilityLiveRegion="polite" className="text-[#8C2F28]">{incierto ? 'No se pudo confirmar la creación. Cierra y actualiza los proyectos antes de volver a intentarlo.' : errorFecha}</Text> : null}
-          {crear.isError ? (
+          {crear.isError && !revision ? (
             <Text className="mt-2 text-[13px] leading-5 text-[#B3261E]">
               {mensajeDeError(crear.error)}
             </Text>
