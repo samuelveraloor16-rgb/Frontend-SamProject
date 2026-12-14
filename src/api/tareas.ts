@@ -1,7 +1,7 @@
 /** Endpoints de tareas (CONTRATO_API.md §4) y tarea rápida (§4, RF-13). */
 import { request } from './client';
 import { queryString } from './espacios';
-import type { EstadoTarea, Paginated, PrioridadTarea, Tarea, TareaDetalle, TareaFiltros } from './types';
+import type { EstadoTarea, FrecuenciaTarea, Paginated, PrioridadTarea, Tarea, TareaDetalle, TareaFiltros } from './types';
 
 export function listarTareasProyecto(
   proyectoId: string,
@@ -16,6 +16,8 @@ export function obtenerTarea(tareaId: string): Promise<TareaDetalle> {
 }
 
 export type ActualizarTareaInput = {
+  recurrencia?: FrecuenciaTarea;
+  zonaHoraria?: string;
   titulo?: string;
   /** null borra la descripción (contrato v1.1 §4). */
   descripcion?: string | null;
@@ -53,6 +55,8 @@ export function crearSubtarea(tareaId: string, input: CrearSubtareaInput): Promi
 }
 
 export type CrearTareaInput = {
+  recurrencia?: FrecuenciaTarea;
+  zonaHoraria?: string;
   titulo: string;
   descripcion?: string;
   prioridad?: 'BAJA' | 'MEDIA' | 'ALTA' | 'URGENTE';

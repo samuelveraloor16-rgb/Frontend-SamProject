@@ -44,6 +44,8 @@ import {
 } from '../lib/accionesProyecto';
 import { eliminarClaves, invalidarClaves } from '../lib/cacheTareas';
 import { useGuardaContexto } from '../lib/useGuardaContexto';
+import { RecurrenciaField } from '../components/RecurrenciaField';
+import { prepararRecurrencia, verificarRecurrenciaGuardada, type SeleccionRecurrencia } from '../lib/recurrenciaTarea';
 
 type Ruta = RouteProp<RootStackParamList, 'CrearTarea'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -86,6 +88,7 @@ export function CrearTareaScreen() {
   const [responsable, setResponsable] = useState<Tarea['responsable']>(null);
   const responsableId = responsable?.id;
   const [fechaLimite, setFechaLimite] = useState('');
+  const [repeticion, setRepeticion] = useState<SeleccionRecurrencia>({ frecuencia: 'NO_REPETIR' });
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>([]);
   const etiquetaEnvio = useRef<object | null>(null);
   const tareaEnvio = useRef<object | null>(null);
@@ -132,6 +135,7 @@ export function CrearTareaScreen() {
     setPrioridad('MEDIA');
     setResponsable(null);
     setFechaLimite('');
+    setRepeticion({ frecuencia: 'NO_REPETIR' });
     setEtiquetaIds([]);
     setEtiquetaPendiente(false);
     setPicker(null);
@@ -162,7 +166,12 @@ export function CrearTareaScreen() {
   }, [proyecto, archivado]);
 
   const crear = useMutation({
-    mutationFn: ({ proyectoId, input }: { proyectoId: string; input: CrearTareaInput; espacioId?: string; vigente: () => boolean; token: object }) => crearTarea(proyectoId, input),
+    retry: false,
+    mutationFn: async ({ proyectoId, input }: { proyectoId: string; input: CrearTareaInput; espacioId?: string; vigente: () => boolean; token: object }) => {
+      const tarea = await crearTarea(proyectoId, input);
+      verificarRecurrenciaGuardada(input, tarea);
+      return tarea;
+    },
     onSuccess: (tarea, operacion) => {
       // El backend ya creó la tarea: la caché se refresca aunque la pantalla
       // ya no esté vigente.
@@ -195,6 +204,7 @@ export function CrearTareaScreen() {
 
   const fechaTexto = fechaLimite.trim();
   const fechaInvalida = fechaTexto !== '' && entradaAIso(fechaTexto) === null;
+  const recurrenciaPreparada = prepararRecurrencia(undefined, repeticion, entradaAIso(fechaTexto));
   const errorTitulo = tocadoTitulo ? validarTituloTarea(titulo) : null;
   // Crear exige un proyecto resuelto en una consulta válida: ni caché de una
   // consulta denegada ni acceso perdido habilitan el envío.
@@ -207,6 +217,7 @@ export function CrearTareaScreen() {
     !etiquetaPendiente &&
     validarTituloTarea(titulo) === null &&
     !fechaInvalida &&
+    !recurrenciaPreparada.error &&
     !resultadoSinConfirmar;
 
   /**
@@ -235,6 +246,7 @@ export function CrearTareaScreen() {
       etiquetaIds,
     });
     if (!input) return;
+    Object.assign(input, recurrenciaPreparada.campos);
     guardaEnvio.intentar(() => { const token = {}; tareaEnvio.current = token; crear.mutate({ proyectoId, input, espacioId, vigente: guardaContexto.capturar(), token }); });
   };
 
@@ -404,6 +416,10 @@ export function CrearTareaScreen() {
               onChange={setFechaLimite}
               disabled={crear.isPending || resultadoSinConfirmar || sinAcceso || archivado}
             />
+
+            <RecurrenciaField key={proyectoId} valor={repeticion} onChange={setRepeticion}
+              disabled={crear.isPending || resultadoSinConfirmar || sinAcceso || etiquetaPendiente}
+              error={recurrenciaPreparada.error} />
 
             {espacioId && proyectoQuery.isSuccess && !proyectoQuery.isError ? (
               <SelectorEtiquetasTarea key={`${proyectoId}:${espacioId}`} proyectoId={proyectoId} espacioId={espacioId}

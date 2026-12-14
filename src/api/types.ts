@@ -77,6 +77,13 @@ export type Paginated<T, TMeta extends object = object> = {
 
 export type EstadoTarea = 'PENDIENTE' | 'EN_CURSO' | 'HECHA';
 export type PrioridadTarea = 'BAJA' | 'MEDIA' | 'ALTA' | 'URGENTE';
+export type FrecuenciaTarea = 'NO_REPETIR' | 'DIARIA' | 'SEMANAL' | 'MENSUAL';
+export type RecurrenciaTarea = {
+  frecuencia: FrecuenciaTarea;
+  zonaHoraria: string | null;
+  diaAncla: number | null;
+  horaAncla: string | null;
+};
 
 /** Miembro resumido dentro de proyecto/responsable (CONTRATO_API.md §3 y §4). */
 export type MiembroResumen = {
@@ -135,6 +142,9 @@ export type TareaDetalle = Tarea & {
 
 /** Objeto Tarea (CONTRATO_API.md §4). */
 export type Tarea = {
+  /** Extensión experimental opcional: runtime anterior puede omitirla. */
+  recurrencia?: RecurrenciaTarea;
+  proximaTareaId?: string | null;
   id: string;
   titulo: string;
   descripcion: string | null;

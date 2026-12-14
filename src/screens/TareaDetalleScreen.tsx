@@ -44,6 +44,9 @@ import { SelectorResponsableTarea } from '../components/SelectorResponsableTarea
 import { useGuardaContexto } from '../lib/useGuardaContexto';
 import { getTokenVersion } from '../api/tokenStorage';
 import { AdjuntosSection } from '../components/AdjuntosSection';
+import { RecurrenciaField } from '../components/RecurrenciaField';
+import { ProximaTarea } from '../components/ProximaTarea';
+import { prepararRecurrencia, verificarRecurrenciaGuardada, frecuenciasTarea, type SeleccionRecurrencia } from '../lib/recurrenciaTarea';
 
 type Ruta = RouteProp<RootStackParamList, 'TareaDetalle'>;
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -198,7 +201,12 @@ function DetalleContenido({
   const [fechaLimite, setFechaLimite] = useState(
     tarea.fechaLimite ? isoAEntrada(tarea.fechaLimite) : '',
   );
+  // Un refetch concurrente no convierte controles intactos en ediciones del usuario.
+  const [fechaBase, setFechaBase] = useState(() => ({ iso: tarea.fechaLimite,
+    control: tarea.fechaLimite ? isoAEntrada(tarea.fechaLimite) : '' }));
+  const [recurrenciaBase, setRecurrenciaBase] = useState(tarea.recurrencia);
   const [responsable, setResponsable] = useState<Tarea['responsable']>(tarea.responsable);
+  const [repeticion, setRepeticion] = useState<SeleccionRecurrencia>({ frecuencia: tarea.recurrencia?.frecuencia ?? 'NO_REPETIR' });
   const responsableId = responsable?.id;
   const [etiquetaIds, setEtiquetaIds] = useState<string[]>(tarea.etiquetas.map((e) => e.id));
   const [picker, setPicker] = useState<'estado' | 'prioridad' | null>(null);
@@ -212,6 +220,11 @@ function DetalleContenido({
   }, [guardadoVisible]);
 
   const fechaInvalida = fechaLimite.trim() !== '' && entradaAIso(fechaLimite) === null;
+  // Comparación contra el valor REAL del control, no contra ISO truncado/reformateado al enviar.
+  const fechaOriginal = fechaBase.control;
+  const fechaEditada = fechaLimite.trim() !== fechaOriginal;
+  const recurrenciaPreparada = prepararRecurrencia(recurrenciaBase, repeticion,
+    fechaEditada ? entradaAIso(fechaLimite) : fechaBase.iso, tarea.tareaPadreId != null);
 
   /** Solo los campos modificados viajan en el PATCH (contrato §4). */
   const cambios = useMemo<ActualizarTareaInput>(() => {
@@ -222,7 +235,6 @@ function DetalleContenido({
     if (descripcion !== (tarea.descripcion ?? '')) {
       c.descripcion = descripcionLimpia === '' ? null : descripcionLimpia;
     }
-    const fechaOriginal = tarea.fechaLimite ? isoAEntrada(tarea.fechaLimite) : '';
     if (fechaLimite.trim() !== fechaOriginal) {
       c.fechaLimite = fechaLimite.trim() === '' ? null : entradaAIso(fechaLimite);
     }
@@ -236,12 +248,13 @@ function DetalleContenido({
       .sort()
       .join(',');
     if (actuales !== originales) c.etiquetas = etiquetaIds;
+    Object.assign(c, recurrenciaPreparada.campos);
     return c;
-  }, [tarea, titulo, descripcion, fechaLimite, prioridad, responsableId, etiquetaIds]);
+  }, [tarea, titulo, descripcion, fechaLimite, fechaOriginal, prioridad, responsableId, etiquetaIds, recurrenciaPreparada.campos]);
 
   const hayCambios = Object.keys(cambios).length > 0;
   const tituloValido = titulo.trim().length >= 1 && titulo.trim().length <= 200;
-  const puedeGuardar = !bloqueado && hayCambios && tituloValido && !fechaInvalida;
+  const puedeGuardar = !bloqueado && hayCambios && tituloValido && !fechaInvalida && !recurrenciaPreparada.error;
 
   const invalidarRelacionadas = () => {
     void queryClient.invalidateQueries({ queryKey: ['tarea', tareaId] });
@@ -253,9 +266,11 @@ function DetalleContenido({
   };
 
   const guardar = useMutation({
+    retry: false,
     mutationFn: async (edicion: EdicionTarea) => {
       const actualizada = await actualizarTarea(edicion.tareaId, edicion.cambios);
       if (actualizada?.id !== edicion.tareaId || actualizada.proyectoId !== edicion.proyectoId) throw new Error('No se pudo verificar el guardado.');
+      verificarRecurrenciaGuardada(edicion.cambios, actualizada);
       return actualizada;
     },
     onSuccess: (tareaActualizada, edicion) => {
@@ -263,6 +278,15 @@ function DetalleContenido({
       invalidarClaves(queryClient, clavesInvalidacionTrasEditarTarea(edicion));
       if (edicion.vigente() && edicion.tareaId === tareaId && edicion.proyectoId === tarea.proyectoId) {
         queryClient.setQueryData(['tarea', edicion.tareaId], (prev: TareaDetalle | undefined) => prev ? { ...prev, ...tareaActualizada, subtareasDetalle: prev.subtareasDetalle } : prev);
+        if (tareaActualizada.fechaLimite !== undefined) {
+          const control = tareaActualizada.fechaLimite ? isoAEntrada(tareaActualizada.fechaLimite) : '';
+          setFechaBase({ iso: tareaActualizada.fechaLimite, control });
+          setFechaLimite(control);
+        }
+        if (tareaActualizada.recurrencia !== undefined) {
+          setRecurrenciaBase(tareaActualizada.recurrencia);
+          setRepeticion({ frecuencia: tareaActualizada.recurrencia.frecuencia });
+        }
         setGuardadoVisible(true);
       }
     },
@@ -276,8 +300,17 @@ function DetalleContenido({
   });
 
   const cambiarEstado = useMutation({
-    mutationFn: (estado: EstadoTarea) => cambiarEstadoTarea(tareaId, estado),
-    onSuccess: invalidarRelacionadas,
+    retry: false,
+    mutationFn: ({ estado, tareaId: id }: Omit<EdicionTarea, 'cambios'> & { estado: EstadoTarea }) => cambiarEstadoTarea(id, estado),
+    onSuccess: (_tarea, op) => {
+      invalidarClaves(queryClient, clavesInvalidacionTrasEditarTarea(op));
+    },
+    onError: (error, op) => {
+      if (op.version !== getTokenVersion() || op.tareaId !== tareaId || op.proyectoId !== tarea.proyectoId) return;
+      if (resultadoIncierto(error)) { setIncierto(true); return; }
+      if (op.vigente() && accesoDenegado(error)) setAccesoPerdido(true);
+    },
+    onSettled: (_data, _error, op) => op.terminar(),
   });
 
   const cambiarEstadoSubtarea = useMutation({
@@ -380,6 +413,9 @@ function DetalleContenido({
           ) : null}
         </View>
 
+        {!esSubtarea && tarea.recurrencia ? <Text className="mb-3 text-[13px] text-text">Repetición guardada: {frecuenciasTarea[tarea.recurrencia.frecuencia]}</Text> : null}
+        {!esSubtarea && tarea.proximaTareaId ? <ProximaTarea key={`${tareaId}:${tarea.proximaTareaId}`} tareaId={tarea.proximaTareaId} /> : null}
+
         {/* Formulario principal */}
         <View className="rounded-2xl border border-secondary bg-white px-5 py-5">
           <FormField
@@ -433,6 +469,8 @@ function DetalleContenido({
             disabled={bloqueado}
           />
           {tarea.fechaLimite && <Text className="mb-3 text-[13px] text-text">Guardada: {formatFechaCorta(tarea.fechaLimite)}. Si no cambias el día, se conserva la hora.</Text>}
+          {!esSubtarea ? <RecurrenciaField valor={repeticion} onChange={v => { setRepeticion(v); guardar.reset(); }}
+            disabled={bloqueado} error={recurrenciaPreparada.error} /> : null}
           {fechaInvalida ? (
             <Text className="mb-3 text-[13px] leading-5 text-[#B3261E]">
               Usa el formato AAAA-MM-DD con una fecha válida (p. ej. 2026-12-01).
@@ -646,7 +684,12 @@ function DetalleContenido({
         ]}
         valor={tarea.estado}
         onSeleccionar={(estado) => {
-          if (estado && estado !== tarea.estado) cambiarEstado.mutate(estado);
+          if (bloqueado || !estado || estado === tarea.estado) return;
+          const vigente = contexto.capturar();
+          if (!vigente()) return;
+          const terminar = iniciarOperacion();
+          if (terminar) cambiarEstado.mutate({ estado, terminar, vigente, tareaId, proyectoId: tarea.proyectoId,
+            espacioId: proyecto?.espacioId, version: getTokenVersion() });
         }}
         onCerrar={() => setPicker(null)}
         mostrarLimpiar={false}

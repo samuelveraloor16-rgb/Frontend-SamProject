@@ -47,6 +47,7 @@ const fecha = load('lib/fechaEntrada', { './fechas': {
 const acciones = load('lib/accionesProyecto', { './fechaEntrada': fecha });
 const cache = load('lib/cacheTareas');
 const jerarquia = load('lib/jerarquiaTareas');
+const recurrencia = load('lib/recurrenciaTarea', { './miDia': { resolverZonaMiDia: () => 'America/Guayaquil' } });
 
 /** `fetch` falso compartido por el contexto del cliente: nunca hay red real. */
 const llamadas = [];
@@ -487,6 +488,7 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     } }, '../api/proyectos': {}, '../api/etiquetas': {}, '../api/espacios': {},
     '../api/client': { mensajeDeError: () => 'Error' }, '../api/tokenStorage': { getTokenVersion: () => 1 }, '../theme/colors': { colors: {} },
     '../lib/fechaEntrada': fecha, '../lib/accionesProyecto': acciones, '../lib/cacheTareas': cache,
+    '../lib/recurrenciaTarea': recurrencia,
     '../lib/jerarquiaTareas': jerarquia,
     '../hooks/useEspacios': { useEspacios: () => ({ ...queries.espacios,
       espacios: queries.espacios.data?.pages.flatMap((page) => page.datos) ?? [] }) },
@@ -497,12 +499,13 @@ function pantalla(nombre, params = { proyectoId: 'p1' }) {
     '../../assets/Logo.png': 'logo',
   };
   for (const component of ['ScreenHeader', 'FormField', 'FechaLimiteField', 'PickerModal', 'PrimaryButton', 'ErrorBanner',
-    'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'AdjuntosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'NotificacionesAcceso', 'GestionProyecto', 'FichaProyecto', 'MoverTarea', 'SelectorEtiquetasTarea', 'SelectorResponsableTarea', 'CrearSubtareaForm']) {
+    'RecurrenciaField', 'ProximaTarea', 'PrioridadBadge', 'ProgresoBar', 'TareaItem', 'TareaGrupo', 'EmptyState', 'TareaFab', 'ComentariosSection', 'AdjuntosSection', 'CapturaBandeja', 'NombreEspacioForm', 'InvitacionesAcceso', 'NotificacionesAcceso', 'GestionProyecto', 'FichaProyecto', 'MoverTarea', 'SelectorEtiquetasTarea', 'SelectorResponsableTarea', 'CrearSubtareaForm']) {
     const valor = { [component]: component, SubtareasSinPadre: 'SubtareasSinPadre', PRIORIDAD_ORDEN: ['MEDIA'] };
     deps[`../components/${component}`] = valor;
     deps[`./${component}`] = valor;
   }
   const host = { params, queries, mutations, navegaciones, anuncios, invalidadas, retiradas, alerts, guarda, cacheEntries, ediciones };
+  host.api = deps['../api/tareas'];
   const module = load(['TareasContent', 'CapturaBandeja'].includes(nombre) ? `components/${nombre}` : `screens/${nombre}`, deps);
   host.render = (props) => {
     cursor = 0;
@@ -965,6 +968,146 @@ function enviarEdicion(h) {
   h.find((n) => n.props.accessibilityLabel === 'Guardar cambios').props.onPress();
   return h.mutations[0].enviados.at(-1);
 }
+
+// Experimento de recurrencia: hooks/JSX y transporte dobles; sin calendario calculado en cliente.
+const mensual = { frecuencia: 'MENSUAL', zonaHoraria: 'America/New_York', diaAncla: 31, horaAncla: '10:30:00.000' };
+function detalleRecurrente() {
+  const h = pantalla('TareaDetalleScreen', { tareaId: 't1' });
+  Object.assign(h.queries.tarea.data, { recurrencia: mensual, fechaLimite: '2026-02-28T15:30:00.000Z' });
+  return h.render();
+}
+function seleccionarRepeticion(h, frecuencia) {
+  h.find(n => n.type === 'RecurrenciaField').props.onChange({ frecuencia, zonaHoraria: 'America/Guayaquil' }); h.render();
+}
+function guardarDetalle(h) {
+  h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.onPress(); return h.mutations[0].enviados.at(-1);
+}
+test('recurrencia crear: sin configurar conserva POST antiguo y no envía NO_REPETIR/zona', () => {
+  const h = pantalla('CrearTareaScreen').render(); enviarAlta(h);
+  assert.deepEqual(plain(h.mutations[0].enviados[0].input), { titulo: 'Nueva' });
+});
+test('recurrencia crear: elegir no escribe; activar requiere fecha elegida, ISO offset y zona explícita', () => {
+  for (const frecuencia of ['DIARIA','SEMANAL','MENSUAL']) {
+    const h = pantalla('CrearTareaScreen').render();
+    h.id('tarea-crear-titulo').props.onChangeText('Revisión'); seleccionarRepeticion(h, frecuencia);
+    assert.match(h.find(n => n.type === 'RecurrenciaField').props.error, /Elige una fecha/);
+    assert.equal(h.id('tarea-crear-guardar').props.deshabilitado, true);
+    h.id('tarea-crear-guardar').props.onPress(); assert.equal(h.mutations[0].enviados.length, 0);
+    h.find(n => n.type === 'FechaLimiteField').props.onChange('2026-01-31'); h.render();
+    assert.equal(h.mutations[0].enviados.length, 0);
+    const send = h.id('tarea-crear-guardar').props.onPress; send(); send();
+    assert.equal(h.mutations[0].enviados.length, 1);
+    assert.deepEqual(plain(h.mutations[0].enviados[0].input), { titulo:'Revisión', fechaLimite:'2026-01-31T00:00:00.000Z', recurrencia: frecuencia, zonaHoraria: 'America/Guayaquil' });
+    assert.equal(h.mutations[0].options.retry, false);
+  }
+});
+test('recurrencia editar: título/etiquetas no reenvían fecha, zona ni metadata; conserva ancla31 de febrero', () => {
+  const h = detalleRecurrente(); const op = enviarEdicion(h);
+  assert.deepEqual(plain(op.cambios), { titulo:'Título editado' });
+  assert.equal(h.queries.tarea.data.recurrencia.diaAncla, 31);
+  assert.equal(h.queries.tarea.data.fechaLimite,'2026-02-28T15:30:00.000Z');
+  h.render();
+  assert.equal(h.find(n => n.type === 'RecurrenciaField').props.disabled, true);
+});
+test('recurrencia editar: fecha explícitamente distinta reinicia anclas sólo en servidor; misma fecha omite campo', () => {
+  const h = detalleRecurrente(); h.find(n => n.type === 'FechaLimiteField').props.onChange('2026-02-28'); h.render();
+  assert.equal(h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.disabled, true);
+  h.find(n => n.type === 'FechaLimiteField').props.onChange('2026-03-20'); h.render();
+  assert.deepEqual(plain(guardarDetalle(h).cambios), { fechaLimite: '2026-03-20T00:00:00.000Z' });
+});
+test('recurrencia: refetch concurrente no convierte controles fecha/regla intactos en PATCH de reversión', () => {
+  const h = detalleRecurrente();
+  h.queries.tarea.data = { ...h.queries.tarea.data,fechaLimite:'2026-03-31T14:30:00.000Z',recurrencia:{...mensual,frecuencia:'SEMANAL'} };
+  assert.deepEqual(plain(enviarEdicion(h).cambios),{ titulo:'Título editado' });
+  const legacy=pantalla('TareaDetalleScreen',{tareaId:'t1'}).render();
+  legacy.queries.tarea.data={...legacy.queries.tarea.data,fechaLimite:'2026-01-31T15:30:00.000Z',recurrencia:mensual};
+  assert.deepEqual(plain(enviarEdicion(legacy).cambios),{ titulo:'Título editado' });
+});
+test('recurrencia: tras confirmar edición de fecha/regla siguiente guardado ordinario no reenvía anclas', () => {
+  const h=detalleRecurrente();seleccionarRepeticion(h,'DIARIA');h.find(n=>n.type==='FechaLimiteField').props.onChange('2026-03-01');h.render();
+  const op=guardarDetalle(h),m=h.mutations[0];
+  m.options.onSuccess({...h.queries.tarea.data,fechaLimite:'2026-03-01T00:00:00.000Z',recurrencia:{...mensual,frecuencia:'DIARIA',zonaHoraria:'America/Guayaquil'}},op);
+  m.options.onSettled(null,null,op);h.render();
+  assert.deepEqual(plain(enviarEdicion(h).cambios),{titulo:'Título editado'});
+});
+test('recurrencia editar: cambiar regla usa zona dispositivo; desactivar sólo enum y nunca zona', () => {
+  for (const frecuencia of ['DIARIA','SEMANAL','NO_REPETIR']) {
+    const h = detalleRecurrente(); seleccionarRepeticion(h, frecuencia);
+    assert.equal(h.mutations[0].enviados.length,0);
+    assert.deepEqual(plain(guardarDetalle(h).cambios), { recurrencia: frecuencia, ...(frecuencia !== 'NO_REPETIR' ? { zonaHoraria:'America/Guayaquil' } : {}) });
+  }
+});
+test('recurrencia editar: quitar fecha no desactiva silenciosamente; No repetir permite ambos cambios juntos', () => {
+  const h = detalleRecurrente(); h.find(n => n.type === 'FechaLimiteField').props.onChange(''); h.render();
+  assert.match(h.find(n => n.type === 'RecurrenciaField').props.error, /No repetir/);
+  assert.equal(h.find(n => n.props.accessibilityLabel === 'Guardar cambios').props.disabled,true);
+  guardarDetalle(h); assert.equal(h.mutations[0].enviados.length,0);
+  seleccionarRepeticion(h,'NO_REPETIR');
+  assert.deepEqual(plain(guardarDetalle(h).cambios), { fechaLimite:null, recurrencia:'NO_REPETIR' });
+});
+test('recurrencia editar: legacy activado sin editar fecha original conserva hora/offset y omite fecha PATCH', () => {
+  const h = pantalla('TareaDetalleScreen', { tareaId:'t1' }); h.queries.tarea.data.fechaLimite='2026-01-31T15:30:00.000Z'; h.render();
+  seleccionarRepeticion(h,'MENSUAL');
+  assert.deepEqual(plain(guardarDetalle(h).cambios), { recurrencia:'MENSUAL',zonaHoraria:'America/Guayaquil' });
+});
+test('recurrencia editar: subtarea no presenta control ni manda campos extra, incluso si DTO trae metadata', () => {
+  const h = pantalla('TareaDetalleScreen', { tareaId:'t1' }); h.queries.tarea.data.tareaPadreId='padre'; h.queries.tarea.data.recurrencia=mensual; h.render();
+  assert.equal(h.find(n => n.type === 'RecurrenciaField'),undefined);
+  assert.equal(h.find(n => n.type === 'ProximaTarea'),undefined);
+  assert.deepEqual(plain(enviarEdicion(h).cambios), { titulo:'Título editado' });
+});
+test('recurrencia editar: 400 conserva selección, incierto bloquea reenvío y nunca guarda sin regla', () => {
+  for (const statusCode of [400,0,408,503]) {
+    const h = detalleRecurrente(); seleccionarRepeticion(h,'DIARIA'); const op=guardarDetalle(h);
+    h.mutations[0].options.onError({statusCode},op); h.mutations[0].options.onSettled(null,null,op); h.render();
+    assert.equal(h.find(n => n.type === 'RecurrenciaField').props.valor.frecuencia,'DIARIA');
+    assert.equal(h.find(n => n.props.children === 'Cambios guardados'),undefined);
+    assert.equal(h.mutations[0].enviados.length,1);
+    if (statusCode !== 400) { guardarDetalle(h); assert.equal(h.mutations[0].enviados.length,1); }
+  }
+});
+test('recurrencia editar: servidor viejo que ignora regla no confirma éxito ni genera fallback', async () => {
+  const h = detalleRecurrente(); seleccionarRepeticion(h,'DIARIA'); const op=guardarDetalle(h);
+  await assert.rejects(h.mutations[0].options.mutationFn(op), /No se pudo confirmar/);
+  assert.equal(h.ediciones.length,1); assert.equal(h.invalidadas.length,0);
+});
+test('recurrencia crear: 400/timeout conserva regla, nunca reenvía sin extensión ni navega', () => {
+  for (const statusCode of [400,0,503]) {
+    const h = pantalla('CrearTareaScreen').render(); seleccionarRepeticion(h,'DIARIA');
+    h.find(n=>n.type==='FechaLimiteField').props.onChange('2026-12-31'); const op = enviarAlta(h);
+    h.mutations[0].options.onError({statusCode},op); h.render();
+    assert.equal(h.find(n=>n.type==='RecurrenciaField').props.valor.frecuencia,'DIARIA');
+    assert.equal(h.navegaciones.length,0); assert.equal(h.mutations[0].enviados.length,1);
+    if(statusCode!==400) {h.id('tarea-crear-guardar').props.onPress();assert.equal(h.mutations[0].enviados.length,1);}
+  }
+});
+test('recurrencia crear: respuesta legacy que ignora regla es incierta; respuesta exacta confirma', async () => {
+  const h=pantalla('CrearTareaScreen').render(); seleccionarRepeticion(h,'DIARIA');
+  h.find(n=>n.type==='FechaLimiteField').props.onChange('2026-12-31'); const op=enviarAlta(h); let count=0;
+  h.api.crearTarea=async()=>{count++;return {id:'nueva'};};
+  await assert.rejects(h.mutations[0].options.mutationFn(op),/No se pudo confirmar/); assert.equal(count,1);
+  h.api.crearTarea=async()=>({id:'nueva',recurrencia:{frecuencia:'DIARIA',zonaHoraria:'America/Guayaquil'}});
+  assert.equal((await h.mutations[0].options.mutationFn(op)).id,'nueva');
+  assert.equal(h.navegaciones.length,0);
+});
+test('recurrencia: enlace siguiente se mantiene tras desactivar ocurrencia original ya hecha', () => {
+  const h = detalleRecurrente(); Object.assign(h.queries.tarea.data,{ estado:'HECHA',proximaTareaId:'next' }); h.render();
+  seleccionarRepeticion(h,'NO_REPETIR');
+  assert.equal(h.find(n => n.type === 'ProximaTarea').props.tareaId,'next');
+  assert.deepEqual(plain(guardarDetalle(h).cambios),{ recurrencia:'NO_REPETIR' });
+});
+test('recurrencia: estado HECHA usa sólo endpoint actual, bloqueo concurrente y sin POST para siguiente', async () => {
+  const h = detalleRecurrente(); const calls=[];
+  h.api.cambiarEstadoTarea=async (...a) => { calls.push(a); return h.queries.tarea.data; };
+  const elegir = h.find(n => n.type === 'PickerModal' && n.props.titulo === 'Estado').props.onSeleccionar;
+  elegir('HECHA'); elegir('HECHA');
+  const m=h.mutations[1]; assert.equal(m.enviados.length,1); assert.equal(m.options.retry,false);
+  assert.equal(h.mutations[0].enviados.length,0);
+  await m.options.mutationFn(m.enviados[0]); assert.deepEqual(calls,[['t1','HECHA']]);
+  h.render(); assert.equal(h.find(n => n.type === 'RecurrenciaField').props.disabled,true);
+  m.options.onError({statusCode:503},m.enviados[0]); m.options.onSettled(null,null,m.enviados[0]); h.render();
+  h.find(n => n.type === 'PickerModal' && n.props.titulo === 'Estado').props.onSeleccionar('HECHA'); assert.equal(m.enviados.length,1);
+});
 test('RF12 detalle: reemplaza conjunto completo de etiquetas solo al guardar; doble PATCH bloqueado', () => {
   const h = pantalla('TareaDetalleScreen', { tareaId: 't1' });
   h.queries.tarea.data.etiquetas = [{ id: 'e-fuera', nombre: 'Actual fuera de página' }];
