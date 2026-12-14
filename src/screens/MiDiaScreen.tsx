@@ -24,11 +24,17 @@ export function MiDiaScreen({ navigation }: BottomTabScreenProps<PrincipalTabPar
       queryClient.removeQueries({ queryKey: ['tarea', id], exact: true });
       queryClient.setQueryData(['proyecto', proyecto.id], proyecto);
       navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('TareaDetalle', { tareaId: id });
+    }}
+    crearCaptura={() => {
+      if (!auth.esSesionActual(sello)) return;
+      navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('CapturaRapida');
     }} />;
 }
 
 /** Cada activación captura de nuevo la zona. Nunca se recicla un controller de otra zona. */
-function MiDiaZona({ vigente, abrir }: { vigente: () => boolean; abrir: (id: string, proyecto: Proyecto) => void }) {
+function MiDiaZona({ vigente, abrir, crearCaptura }: {
+  vigente: () => boolean; abrir: (id: string, proyecto: Proyecto) => void; crearCaptura: () => void;
+}) {
   const [contexto, setContexto] = useState<{ zona: string | null; epoch: number } | null>(null);
   const epoch = useRef(0);
   const controller = useRef<MiDiaController | null>(null);
@@ -51,12 +57,12 @@ function MiDiaZona({ vigente, abrir }: { vigente: () => boolean; abrir: (id: str
   return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
     {!contexto ? <ActivityIndicator color={colors.primary} /> : !contexto.zona
       ? <View style={{ padding: 20 }}><Texto>Zona horaria no disponible. Revisa la zona del dispositivo y vuelve a intentarlo.</Texto><Accion titulo="Comprobar zona" ejecutar={activar} /></View>
-      : <MiDiaContenido key={`${contexto.zona}:${contexto.epoch}`} zona={contexto.zona} vigente={vigente} abrir={abrir} registrar={c => { controller.current = c; }} />}
+      : <MiDiaContenido key={`${contexto.zona}:${contexto.epoch}`} zona={contexto.zona} vigente={vigente} abrir={abrir} crearCaptura={crearCaptura} registrar={c => { controller.current = c; }} />}
   </SafeAreaView>;
 }
 
-function MiDiaContenido({ zona, vigente, abrir, registrar }: { zona: string; vigente: () => boolean;
-  abrir: (id: string, proyecto: Proyecto) => void; registrar: (c: MiDiaController) => void }) {
+function MiDiaContenido({ zona, vigente, abrir, crearCaptura, registrar }: { zona: string; vigente: () => boolean;
+  abrir: (id: string, proyecto: Proyecto) => void; crearCaptura: () => void; registrar: (c: MiDiaController) => void }) {
   const [controller] = useState(() => new MiDiaController(zona, vigente));
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const [register] = useState(() => registrar);
@@ -67,6 +73,7 @@ function MiDiaContenido({ zona, vigente, abrir, registrar }: { zona: string; vig
     <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: '600', color: colors.primary, marginVertical: 16 }}>Mi día</Text>
     <Texto>Experimental · Tus tareas asignadas en espacios con acceso vigente.</Texto>
     <Texto>Zona: {zona}</Texto>
+    <Accion titulo="Captura rápida de tarea" ejecutar={crearCaptura} />
     <View accessibilityLabel="Grupos de Mi día" style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: 12 }}>
       {(Object.keys(gruposMiDia) as GrupoMiDia[]).map(grupo => <Accion key={grupo} titulo={gruposMiDia[grupo]}
         seleccionado={state.grupo === grupo} ejecutar={() => void controller.seleccionar(grupo)} />)}

@@ -230,6 +230,26 @@ export function HomeScreen() {
           <Ionicons name="chevron-forward" size={20} color={colors.primary} />
         </Pressable>
 
+        {/* Captura experimental: entrada visible y discreta; no altera la tarea rápida RF-13. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Captura rápida de tarea"
+          onPress={() => navigation.navigate('CapturaRapida')}
+          testID="inicio-captura-rapida"
+          className="mt-3 flex-row items-center gap-3 rounded-2xl border border-secondary bg-white px-4 py-3 active:bg-secondary"
+        >
+          <View className="h-10 w-10 items-center justify-center rounded-xl bg-secondary">
+            <Ionicons name="create-outline" size={20} color={colors.primary} />
+          </View>
+          <View className="flex-1">
+            <Text className="text-[14px] font-semibold text-text">Captura rápida</Text>
+            <Text className="mt-0.5 text-[12px] leading-4 text-text opacity-70">
+              Escribe la tarea y revisa fecha, prioridad y destino antes de guardar
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.primary} />
+        </Pressable>
+
         {/* Aceptar invitación por token */}
         <Pressable
           accessibilityRole="button"

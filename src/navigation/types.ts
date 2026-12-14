@@ -46,6 +46,11 @@ export type RootStackParamList = {
   Calendario: { espacioId: string };
   /** Tarea rápida → Bandeja (RF-13). Sin espacioId: Bandeja del espacio personal. */
   TareaRapida: { espacioId?: string; origen?: 'bandeja' } | undefined;
+  /**
+   * Captura rápida experimental: texto natural → vista previa editable →
+   * POST existente en el proyecto elegido. No sustituye la tarea rápida RF-13.
+   */
+  CapturaRapida: undefined;
   /** Aceptación de invitación por token (RF-06). Enlace: samproject://invitar?token=... */
   AceptarInvitacion: { token?: string } | undefined;
 };

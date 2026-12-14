@@ -22,6 +22,7 @@ import { CrearTareaScreen } from '../screens/CrearTareaScreen';
 import { KanbanScreen } from '../screens/KanbanScreen';
 import { CalendarioScreen } from '../screens/CalendarioScreen';
 import { TareaRapidaScreen } from '../screens/TareaRapidaScreen';
+import { CapturaRapidaScreen } from '../screens/CapturaRapidaScreen';
 import { AceptarInvitacionScreen } from '../screens/AceptarInvitacionScreen';
 import { InvitacionesScreen } from '../screens/InvitacionesScreen';
 import { RecuperarScreen, ResetScreen } from '../screens/RecuperacionScreen';
@@ -185,6 +186,11 @@ export function AppNavigator() {
             <Stack.Screen
               name="TareaRapida"
               component={TareaRapidaScreen}
+              options={{ presentation: 'modal' }}
+            />
+            <Stack.Screen
+              name="CapturaRapida"
+              component={CapturaRapidaScreen}
               options={{ presentation: 'modal' }}
             />
             <Stack.Screen name="AceptarInvitacion" component={AceptarInvitacionScreen} />

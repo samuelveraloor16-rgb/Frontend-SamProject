@@ -11,6 +11,8 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** Explica cuándo se guarda el día; por defecto, el inicio en la zona del dispositivo. */
+  nota?: string;
 };
 
 // El Date nativo representa el día LOCAL visible, nunca el instante UTC de la API.
@@ -28,7 +30,7 @@ function entradaLocal(date: Date): string | null {
 
 /** Solo para los formularios de alta y edición: elegir/quitar cambia el borrador,
  * no envía peticiones. Cada apertura descarta callbacks de aperturas anteriores. */
-export function FechaLimiteField({ value, onChange, disabled = false }: Props) {
+export function FechaLimiteField({ value, onChange, disabled = false, nota }: Props) {
   const [draft, setDraft] = useState<{ date: Date; token: object } | null>(null);
   const session = useRef<object | null>(null);
   const blocked = useRef(disabled);
@@ -86,7 +88,9 @@ export function FechaLimiteField({ value, onChange, disabled = false }: Props) {
   return (
     <View className="mb-4">
       <Text className="mb-1.5 text-[13px] font-semibold text-text">Fecha límite (opcional)</Text>
-      <Text className="mb-2 text-[12px] text-text">Al elegir un día se guarda su inicio en {zonaDispositivo()}.</Text>
+      <Text className="mb-2 text-[12px] text-text">
+        {nota ?? `Al elegir un día se guarda su inicio en ${zonaDispositivo()}.`}
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Fecha límite: ${label}`}

@@ -140,6 +140,7 @@ test('detalle denegado purga; apertura tardía tras cambio de grupo/logout no na
 // Árbol JSX y hooks simulados, no renderer nativo ni prueba física.
 function ui(snapshot = {}, zoneResolved = zona) {
   const effects = [], focus = [], states = [], actions = [], listeners = [], clears = [], opened = [], cache = [];
+  const capturas = [];
   const refs = [];
   const jsx = (type, props, key) => ({ type, props: props || {}, key });
   let stateQueue = [], refQueue = [];
@@ -164,18 +165,19 @@ function ui(snapshot = {}, zoneResolved = zona) {
   const nodes = [];
   const walk = n => { if (n == null || typeof n === 'boolean') return; if (Array.isArray(n)) return n.forEach(walk);
     if (typeof n.type === 'function') return walk(n.type(n.props)); nodes.push(n); if (typeof n === 'object') walk(n.props.children); };
-  return { module, walk, nodes, effects, focus, states, refs, actions, clears, listeners, c, cache, opened,
+  return { module, walk, nodes, effects, focus, states, refs, actions, clears, listeners, c, cache, opened, capturas,
     setZone: value => { zoneResolved = value; },
-    content: () => { walk(module.MiDiaContenido({ zona, vigente: () => true, abrir: id => opened.push(id), registrar: () => {} })); },
-    host: value => { stateQueue = [value]; return module.MiDiaZona({ vigente: () => true, abrir: () => {} }); },
+    content: () => { walk(module.MiDiaContenido({ zona, vigente: () => true, abrir: id => opened.push(id), crearCaptura: () => capturas.push('nueva'), registrar: () => {} })); },
+    host: value => { stateQueue = [value]; return module.MiDiaZona({ vigente: () => true, abrir: () => {}, crearCaptura: () => capturas.push('nueva') }); },
     text: () => nodes.filter(n => typeof n === 'string' || typeof n === 'number').join(' '),
     press: label => nodes.find(n => n.type === 'Pressable' && n.props.accessibilityLabel === label).props.onPress() };
 }
 test('UI: campos completos, conteo backend, Sin fecha, subtarea, páginas y abrir detalle', () => {
   const r = ui(); r.content();
-  for (const text of ['Preparar entrega', 'Urgente', 'En curso', 'Sin fecha', 'Proyecto visible', 'Equipo visible', 'Subtarea', 'Incluye sin fecha', '71', zona]) assert.ok(r.text().includes(text), text);
+  for (const text of ['Preparar entrega', 'Urgente', 'En curso', 'Sin fecha', 'Proyecto visible', 'Equipo visible', 'Subtarea', 'Incluye sin fecha', '71', zona, 'Captura rápida de tarea']) assert.ok(r.text().includes(text), text);
+  r.press('Captura rápida de tarea');
   r.press('Página siguiente'); r.press('Vencidas'); r.press('Abrir tarea: Preparar entrega');
-  assert.deepEqual(r.actions, [1, 'VENCIDAS']); assert.deepEqual(r.opened, ['t']);
+  assert.deepEqual(r.capturas, ['nueva']); assert.deepEqual(r.actions, [1, 'VENCIDAS']); assert.deepEqual(r.opened, ['t']);
 });
 test('UI: loading y error/404 no presentan vacío ni filas/conteos anteriores', () => {
   for (const s of [{ cargando: true }, { error: 'Mi día aún no está disponible en este servidor.', noDisponible: true }]) {
@@ -204,4 +206,5 @@ test('navegación: pestaña adicional preserva Inicio/Bandeja; detalle reutiliza
   const r = ui(); const root = r.module.MiDiaScreen({ navigation: { getParent: () => ({ navigate: (...args) => r.opened.push(args) }) } });
   assert.equal(root.key, 'u:2:3'); root.props.abrir('t', { id: 'p' });
   assert.equal(r.opened[0][0], 'TareaDetalle'); assert.equal(r.opened[0][1].tareaId, 't'); assert.equal(r.cache[0].exact, true);
+  root.props.crearCaptura(); assert.deepEqual(r.opened[1], ['CapturaRapida']);
 });
