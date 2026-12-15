@@ -237,7 +237,13 @@ export class ChatUniversalSubmission {
       ? { pregunta, vista: copiaVista, conversacionId: this.state.conversacionId, turnoAnterior: this.state.turno }
       : { pregunta, vista: copiaVista };
     try { await this.d.almacen.guardar({ version: 1, usuarioId: this.d.usuarioId, clave, body }); }
-    catch { this.preparing = false; this.update({ preparado: false, aviso: 'No se pudo guardar la consulta de forma segura. No se ha enviado; vuelve a comprobar el almacenamiento.' }); return false; }
+    catch (error) {
+      this.preparing = false;
+      this.update({ preparado: false, aviso: error instanceof IntentStorageError && error.motivo === 'demasiado_grande'
+        ? 'La consulta y sus datos de contexto superan el límite de almacenamiento seguro. No se ha enviado. Comprueba el almacenamiento y reduce el texto o el contexto antes de reintentar.'
+        : 'No se pudo guardar la consulta de forma segura. El almacenamiento del dispositivo podría no estar disponible o rechazar su tamaño. No se ha enviado. Comprueba el almacenamiento y, si el problema continúa, reduce el texto.' });
+      return false;
+    }
     this.preparing = false;
     if (!this.valid(generation)) return false;
     this.intent = { clave, body };

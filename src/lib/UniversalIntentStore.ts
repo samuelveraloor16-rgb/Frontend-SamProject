@@ -52,8 +52,9 @@ export class UniversalIntentStore {
   });
   guardar = (value: IntentRecord): Promise<void> => this.serial(async () => {
     const raw = JSON.stringify(value); parse(raw);
-    // SecureStore no garantiza límites; mantener margen y además tratar errores nativos.
-    if (new TextEncoder().encode(raw).length > 1800) throw new IntentStorageError('demasiado_grande');
+    // Límite defensivo del registro completo, no límite de SecureStore ni del DTO.
+    // La plataforma puede rechazar valores menores; el error nativo se trata abajo.
+    if (new TextEncoder().encode(raw).length > 65536) throw new IntentStorageError('demasiado_grande');
     try {
       const previous = await this.port.get();
       if (previous !== null) {

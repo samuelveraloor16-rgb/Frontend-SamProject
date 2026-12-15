@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const ts = require('typescript');
 const vm = require('node:vm');
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function setup(providedStore, historyOverride, fakeTimeout = false) {
+function setup(providedStore, historyOverride, fakeTimeout = false, keyFactory) {
   let current = true, keys = 0;
   let timeoutCallback = null;
   const requests = [], consumption = [];
@@ -18,7 +18,7 @@ function setup(providedStore, historyOverride, fakeTimeout = false) {
     clearTimeout: fakeTimeout ? () => { timeoutCallback = null; } : clearTimeout });
   let saved = null;
   const almacen = providedStore || { leer: async () => saved, leerCheckpoint: async () => null, guardar: async value => { saved = value; }, resolver: async () => { saved = null; }, confirmar: async () => { saved = null; } };
-  const controller = new exports.ChatUniversalSubmission({ vigente: () => current, usuarioId: 'test', almacen, clave: () => `key-${++keys}`,
+  const controller = new exports.ChatUniversalSubmission({ vigente: () => current, usuarioId: 'test', almacen, clave: () => { keys++; return keyFactory ? keyFactory(keys) : `key-${keys}`; },
     enviar: (key, body, signal) => new Promise((resolve, reject) => requests.push({ key, body: JSON.stringify(body), signal, resolve, reject })),
     historial: historyOverride || (async id => ({ conversacionId: id, mensajes: [{ pregunta: 'previa', resultado: result }], meta: { tamanoPagina: 20, siguienteAntesDeTurno: null } })),
     consumo: () => new Promise((resolve, reject) => consumption.push({ resolve, reject })) });
@@ -92,11 +92,42 @@ test('reabre sesión con la misma clave y carga exacta después de incertidumbre
   const retry = next.controller.reintentar(); assert.equal(next.requests[0].key, original.key); assert.equal(next.requests[0].body, original.body);
   next.requests[0].resolve(result); await retry; assert.equal(saved, null); assert.equal(next.keys(), 0);
 });
+test('Unicode de 2000 unidades persiste y recupera payload y UUID exactos tras 503 y reinicio', async () => {
+  let raw = null, checkpoint = null; const storage = {};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/UniversalIntentStore.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: storage, Error, Number, Object, Array, JSON, TextEncoder });
+  const store = new storage.UniversalIntentStore({ get: async () => raw, set: async v => { raw = v; }, remove: async () => { raw = null; },
+    getCheckpoint: async () => checkpoint, setCheckpoint: async v => { checkpoint = v; }, removeCheckpoint: async () => { checkpoint = null; } });
+  const uuid = '11111111-1111-4111-8111-111111111111', long = '😀'.repeat(1000), f = setup(store, undefined, false, () => uuid);
+  await f.ready; const p = f.controller.preguntar(long, { tipo: 'PROYECTO', id: 'p1' }); await flush();
+  assert.equal(f.requests[0].key, uuid); assert.equal(JSON.parse(f.requests[0].body).pregunta, long);
+  f.requests[0].reject(new f.ApiRequestError(503)); await p; const body = f.requests[0].body; f.end();
+  const second = setup(store, undefined, false, () => { throw Error('no generar nueva clave'); }); await second.ready;
+  const retry = second.controller.reintentar(); assert.equal(second.requests[0].key, uuid); assert.equal(second.requests[0].body, body);
+  second.requests[0].resolve({ ...result, conversacionId: uuid }); await retry; assert.equal(raw, null); assert.ok(checkpoint); second.end();
+});
 test('error guardando intención impide enviar y crear más claves', async () => {
   const f = setup({ leer: async () => null, leerCheckpoint: async () => null, guardar: async () => { throw Error('storage'); }, resolver: async () => {}, confirmar: async () => {} });
   await f.ready; assert.equal(await f.controller.preguntar('avance', { tipo: 'INICIO' }), false);
   assert.equal(f.requests.length, 0); assert.equal(f.controller.getSnapshot().preparado, false);
+  assert.match(f.controller.getSnapshot().aviso, /almacenamiento del dispositivo.*rechazar su tamaño/i);
   assert.equal(await f.controller.preguntar('otra', { tipo: 'INICIO' }), false); assert.equal(f.keys(), 1);
+});
+test('límite defensivo del registro explica el problema sin enviar', async () => {
+  let f; const store = { leer: async () => null, leerCheckpoint: async () => null, guardar: async () => { throw new f.IntentStorageError('demasiado_grande'); } };
+  f = setup(store); await f.ready; assert.equal(await f.controller.preguntar('consulta', { tipo: 'INICIO' }), false);
+  assert.match(f.controller.getSnapshot().aviso, /datos de contexto superan el límite/); assert.equal(f.requests.length, 0); f.end();
+});
+test('rechazo del puerto seguro a 2000 Unicode bloquea la red y explica el posible límite nativo', async () => {
+  const storage = {}; let raw = null;
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/UniversalIntentStore.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
+    { exports: storage, Error, Number, Object, Array, JSON, TextEncoder });
+  const store = new storage.UniversalIntentStore({ get: async () => raw, set: async () => { throw Error('rechazo nativo sintético'); }, remove: async () => { raw = null; },
+    getCheckpoint: async () => null, setCheckpoint: async () => {}, removeCheckpoint: async () => {} });
+  const f = setup(store, undefined, false, () => '11111111-1111-4111-8111-111111111111'); await f.ready;
+  assert.equal(await f.controller.preguntar('界'.repeat(2000), { tipo: 'INICIO' }), false);
+  assert.equal(f.requests.length, 0); assert.equal(raw, null); assert.equal(f.controller.getSnapshot().preparado, false);
+  assert.match(f.controller.getSnapshot().aviso, /dispositivo.*rechazar su tamaño/); assert.match(f.controller.getSnapshot().aviso, /No se ha enviado/); f.end();
 });
 test('checkpoint solo expone historial reautorizado', async () => {
   const store = { leer: async () => null, leerCheckpoint: async () => ({ conversacionId: 'id-servidor', turno: 1 }), guardar: async () => {}, resolver: async () => {}, confirmar: async () => {} };
