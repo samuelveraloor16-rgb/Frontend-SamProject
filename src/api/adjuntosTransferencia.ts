@@ -87,8 +87,10 @@ export function crearIntencionEliminarAdjunto(id: string, clave: string, now = D
   };
 }
 /** Solo recibe metadata verificada; nombre fijo por MIME, nunca ruta/URL del servidor. */
-export function descargarAdjunto(a: Adjunto, c: ContextoAdjuntos): Promise<Uint8Array> {
-  validarAdjunto(a);
+export function descargarAdjunto(adjunto: Adjunto, c: ContextoAdjuntos): Promise<Uint8Array> {
+  // El llamador puede refrescar/mutar su metadata durante los awaits. La respuesta
+  // debe contrastarse siempre con la identidad, MIME y longitud de esta petición.
+  const a = { ...validarAdjunto(adjunto) };
   if (a.estado !== 'LISTO') return Promise.reject(fallo(409));
   return transferencia(c, async signal => {
     const res = await enviar(`/adjuntos/${encodeURIComponent(a.id)}/contenido`, c, signal, { method: 'GET', headers: { Accept: a.mimeType } }, 200);
@@ -102,10 +104,11 @@ export function descargarAdjunto(a: Adjunto, c: ContextoAdjuntos): Promise<Uint8
         || (h.get('content-encoding') !== null && h.get('content-encoding') !== 'identity')
         || length === null || !/^\d+$/.test(length) || Number(length) !== a.tamanoBytes || Number(length) > ADJUNTO_MAX || !res.body) throw fallo(502);
       reader = res.body.getReader();
-      const cancel = () => { void reader?.cancel().catch(() => {}); };
+      const bytes = new Uint8Array(a.tamanoBytes);
+      const cancel = () => { bytes.fill(0); void reader?.cancel().catch(() => {}); };
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        const bytes = new Uint8Array(a.tamanoBytes); let size = 0;
+        let size = 0;
         while (true) {
           comprobar(c); if (signal.aborted) throw fallo(-1);
           const { value, done } = await reader.read();
@@ -115,7 +118,8 @@ export function descargarAdjunto(a: Adjunto, c: ContextoAdjuntos): Promise<Uint8
         }
         comprobar(c); if (signal.aborted || size !== bytes.length) throw fallo(502);
         return bytes;
-      } finally { signal.removeEventListener('abort', cancel); }
+      } catch (e) { bytes.fill(0); throw e; }
+      finally { signal.removeEventListener('abort', cancel); }
     } finally { if (reader) await reader.cancel().catch(() => {}); else await res.body?.cancel().catch(() => {}); }
   });
 }

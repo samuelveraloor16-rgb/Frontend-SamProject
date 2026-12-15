@@ -14,9 +14,10 @@ const exacto = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).le
 export const nombreAdjuntoValido = (n: unknown): n is string => typeof n === 'string' && [...n].length >= 1 && [...n].length <= 180
   && !/[\p{Cc}\p{Cf}\p{Cs}/\\:]/u.test(n) && n !== '.' && n !== '..';
 export const extensionAdjunto = (m: MimeAdjunto) => ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' })[m];
-export function archivoAdjuntoValido(nombre: string, mime: string, bytes: number): mime is MimeAdjunto {
+export function archivoAdjuntoValido(nombre: string, mime: unknown, bytes: number): mime is MimeAdjunto {
   const extensions: Record<string, RegExp> = { 'application/pdf': /\.pdf$/i, 'image/jpeg': /\.jpe?g$/i, 'image/png': /\.png$/i };
-  return nombreAdjuntoValido(nombre) && !!extensions[mime]?.test(nombre) && Number.isSafeInteger(bytes) && bytes >= 1 && bytes <= ADJUNTO_MAX;
+  return nombreAdjuntoValido(nombre) && typeof mime === 'string' && Object.hasOwn(extensions, mime)
+    && extensions[mime].test(nombre) && Number.isSafeInteger(bytes) && bytes >= 1 && bytes <= ADJUNTO_MAX;
 }
 const invalido = () => new ApiRequestError(502, 'InvalidAttachment', ['No se pudo verificar la respuesta de adjuntos.']);
 export function validarAdjunto(v: unknown, tareaId?: string): Adjunto {

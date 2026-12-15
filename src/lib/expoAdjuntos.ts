@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { uuid } from 'expo';
 import { Platform } from 'react-native';
-import { ADJUNTO_MAX, ADJUNTO_MIMES, archivoAdjuntoValido, extensionAdjunto, type Adjunto, type MimeAdjunto } from '../api/adjuntos';
+import { ADJUNTO_MAX, ADJUNTO_MIMES, archivoAdjuntoValido, extensionAdjunto, validarAdjunto, type Adjunto, type MimeAdjunto } from '../api/adjuntos';
 import { crearIntencionAdjunto, descargarAdjunto, type ContextoAdjuntos } from '../api/adjuntosTransferencia';
 
 const error = () => new Error('No se pudo preparar el archivo privado.');
@@ -40,7 +40,8 @@ export async function seleccionarIntencionAdjunto(tareaId: string, c: ContextoAd
  * No toca RF23 ni archivos elegidos. URI solo para un consumidor nativo autorizado.
  * No se abre ni comparte automáticamente; todavía sin llamador UI operativo.
  */
-export async function prepararDescargaAdjunto(a: Adjunto, c: ContextoAdjuntos) {
+export async function prepararDescargaAdjunto(adjunto: Adjunto, c: ContextoAdjuntos) {
+  const a = { ...validarAdjunto(adjunto) };
   const bytes = await descargarAdjunto(a, c);
   const root = new Directory(Paths.cache, 'samproject-adjuntos-v1');
   const dir = new Directory(root, uuid.v4());

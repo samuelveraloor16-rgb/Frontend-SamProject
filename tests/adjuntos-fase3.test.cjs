@@ -18,13 +18,13 @@ const page = (datos = [metadata()], cursor = null) => ({ datos, meta: { limite: 
 const json = (value, status = 200, url = 'https://qa.invalid/api/v1/tareas/t/adjuntos') => {
   const r = new Response(JSON.stringify(value), { status }); Object.defineProperty(r, 'url', { value: url }); return r;
 };
-function setup(fetch = () => {}) {
+function setup(fetch = () => {}, transferGlobals = {}) {
   let version = 1, unauthorized = 0;
   const client = load('api/client.ts', { './config': { API_BASE_URL: 'https://qa.invalid/api/v1' },
     './tokenStorage': { getToken: () => 'secreto', getTokenVersion: () => version } }, { fetch });
   client.setUnauthorizedHandler(() => unauthorized++);
   const api = load('api/adjuntos.ts', { './client': client });
-  const transfer = load('api/adjuntosTransferencia.ts', { 'expo/fetch': { fetch }, './client': client, './adjuntos': api, './config': { API_BASE_URL: 'https://qa.invalid/api/v1' } });
+  const transfer = load('api/adjuntosTransferencia.ts', { 'expo/fetch': { fetch }, './client': client, './adjuntos': api, './config': { API_BASE_URL: 'https://qa.invalid/api/v1' } }, transferGlobals);
   const logic = load('lib/adjuntosLectura.ts', { '../api/adjuntos': api, '../api/client': client, '@tanstack/react-query': { infiniteQueryOptions } });
   return { client, api, transfer, logic, rotar: () => version++, unauthorized: () => unauthorized };
 }
@@ -50,6 +50,15 @@ test('lista valida ANALIZANDO/LISTO, vacío real distinto de error y rechaza cur
   assert.equal((await setup(async () => json(page([]))).api.listarAdjuntos('t', null)).datos.length, 0);
   await assert.rejects(setup(async () => json(page([metadata(), metadata()]))).api.listarAdjuntos('t', null));
   await assert.rejects(setup(async () => json(page())).api.listarAdjuntos('t', 'x'.repeat(2049)));
+});
+test('MIME desconocido o no textual falla cerrado sin coerción ni TypeError de prototipo', () => {
+  const { api } = setup();
+  for (const mime of ['toString', '__proto__', 'constructor', null, {}, ['application/pdf']]) {
+    assert.equal(api.archivoAdjuntoValido('archivo.pdf', mime, 4), false);
+    assert.throws(() => api.validarAdjunto(metadata({ mimeType: mime })), e => e.statusCode === 502);
+  }
+  for (const size of [NaN, Infinity, -1, 0, 1.5, 5242881, '4']) assert.equal(api.archivoAdjuntoValido('archivo.pdf', 'application/pdf', size), false);
+  assert.equal(api.archivoAdjuntoValido('archivo.PDF', 'application/pdf', 5242880), true);
 });
 test('errores 400/401/403/404/429/503 no se convierten en cero; 401 invalida solo sesión origen', async () => {
   for (const status of [400, 401, 403, 404, 429, 503]) {
@@ -117,6 +126,18 @@ test('cambio de sesión antes de liberar descarga descarta resultado', async () 
   let valid = true;
   const s = setup(async () => { valid = false; return binary(); });
   await assert.rejects(s.transfer.descargarAdjunto(metadata(), { ...context(), vigente: () => valid }));
+});
+test('descarga usa snapshot de metadata: mutar el objeto durante fetch no cambia MIME ni tamaño autorizados', async () => {
+  const a = metadata();
+  const s = setup(async () => { a.mimeType = 'image/png'; a.tamanoBytes = 5242880; a.id = 'otro'; return binary(); });
+  assert.deepEqual([...await s.transfer.descargarAdjunto(a, context())], [1, 2, 3, 4]);
+});
+test('descarga fallida borra el buffer parcial propio antes de rechazar', async () => {
+  const allocated = [];
+  class TrackedBytes extends Uint8Array { constructor(...args) { super(...args); allocated.push(this); } }
+  const s = setup(async () => binary(new Uint8Array([1, 2])), { Uint8Array: TrackedBytes });
+  await assert.rejects(s.transfer.descargarAdjunto(metadata(), context()), e => e.statusCode === 502);
+  assert.equal(allocated.length, 1); assert.deepEqual([...allocated[0]], [0, 0, 0, 0]);
 });
 test('upload real multipart único: bytes/nombre/MIME estables, clave igual tras503, sin retry automático', async () => {
   const calls = []; const s = setup(async (url, options) => { calls.push({ url, options });
@@ -229,4 +250,12 @@ test('privado nativo: bytes exactos/nombre fijo, abort limpia solo copia propia;
   assert.throws(() => archivo.usar(() => assert.fail())); archivo.limpiar();
   const broken = nativeSetup({ failWrite: true });
   await assert.rejects(broken.native.prepararDescargaAdjunto(metadata(), context())); assert.equal(broken.files.size, 0);
+});
+test('temporal conserva MIME y extensión de snapshot verificado aunque cambie metadata durante descarga', async () => {
+  const a = metadata(), { native, files, s } = nativeSetup();
+  const download = s.transfer.descargarAdjunto;
+  s.transfer.descargarAdjunto = async (...args) => { const bytes = await download(...args); a.mimeType = 'image/png'; return bytes; };
+  const archivo = await native.prepararDescargaAdjunto(a, context());
+  archivo.usar((uri, mime) => { assert.match(uri, /adjunto\.pdf$/); assert.equal(mime, 'application/pdf'); });
+  archivo.limpiar(); assert.equal(files.size, 0);
 });
