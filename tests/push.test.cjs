@@ -139,6 +139,13 @@ function expoHarness({ os = 'android', go = false, project = '12345678-1234-1234
   }, { setTimeout, clearTimeout });
   return { api, calls, handlers, notification };
 }
+test('handler de primer plano se instala al cargar el módulo, antes de listeners y sesión', async () => {
+  const x = expoHarness();
+  assert.ok(x.handlers.handler, 'el handler debe existir antes de listenPush');
+  const behavior = await x.handlers.handler.handleNotification();
+  assert.equal(behavior.shouldShowBanner, false); assert.equal(behavior.shouldShowList, false);
+  assert.equal(behavior.shouldPlaySound, false); assert.equal(behavior.shouldSetBadge, false);
+});
 test('adaptador Expo: canal antes de permiso/token, rechazo sin token y no repreguntar automáticamente', async () => {
   const x = expoHarness(); assert.equal((await x.api.expoToken(false)).token, 'ExpoPushToken[abc_123]'); assert.deepEqual(x.calls, ['channel', 'permissions', 'expo-token']);
   const y = expoHarness({ permission: { granted: false, canAskAgain: true } }); await y.api.expoToken(false); assert.equal(y.calls.includes('ask'), false); await y.api.expoToken(true); assert.equal(y.calls.includes('ask'), true); assert.equal(y.calls.includes('expo-token'), false);

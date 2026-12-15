@@ -46,6 +46,9 @@ yarn-error.*
 # Secretos y configuracion privada; conservar solo plantillas revisadas
 .env.*
 !.env.example
+# Configuracion de proveedores push (RF-20); cada entorno aporta la suya
+google-services.json
+GoogleService-Info.plist
 *.pfx
 *.keystore
 *.crt
