@@ -313,9 +313,9 @@ export function ProyectoScreen() {
               </View>
             ) : null}
 
-            {proyecto && espacioQuery.isSuccess && espacioQuery.data.asistenteActivo === true && (
+            {proyecto && espacioQuery.isSuccess && espacioQuery.isFetchedAfterMount && !espacioQuery.isFetching && espacioQuery.data.asistenteActivo === true && (
               <Pressable accessibilityRole="button" accessibilityLabel="Preguntar sobre este proyecto"
-                onPress={() => navigation.navigate('Chat', { proyectoId })}
+                onPress={() => navigation.navigate('Chat', { vista: { tipo: 'PROYECTO', id: proyectoId } })}
                 style={{ minHeight: 48, padding: 12, marginBottom: 16, borderWidth: 1, borderColor: colors.primary, borderRadius: 8 }}>
                 <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '600' }}>Preguntar</Text>
               </Pressable>

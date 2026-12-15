@@ -1,4 +1,5 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { VistaAsistenteUniversal } from '../api/asistenteUniversal.types';
 
 export type PrincipalTabParamList = {
   Inicio: undefined;
@@ -7,7 +8,7 @@ export type PrincipalTabParamList = {
 };
 
 export type RootStackParamList = {
-  Chat: { proyectoId: string };
+  Chat: { vista: VistaAsistenteUniversal };
   /** Público: acceso y registro. */
   Acceso: undefined;
   Registro: undefined;

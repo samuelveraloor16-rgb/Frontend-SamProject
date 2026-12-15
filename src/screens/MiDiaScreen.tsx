@@ -25,6 +25,7 @@ export function MiDiaScreen({ navigation }: BottomTabScreenProps<PrincipalTabPar
       queryClient.setQueryData(['proyecto', proyecto.id], proyecto);
       navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('TareaDetalle', { tareaId: id });
     }}
+    preguntar={() => { if (auth.esSesionActual(sello)) navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('Chat', { vista: { tipo: 'MI_DIA' } }); }}
     crearCaptura={() => {
       if (!auth.esSesionActual(sello)) return;
       navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()?.navigate('CapturaRapida');
@@ -32,8 +33,8 @@ export function MiDiaScreen({ navigation }: BottomTabScreenProps<PrincipalTabPar
 }
 
 /** Cada activación captura de nuevo la zona. Nunca se recicla un controller de otra zona. */
-function MiDiaZona({ vigente, abrir, crearCaptura }: {
-  vigente: () => boolean; abrir: (id: string, proyecto: Proyecto) => void; crearCaptura: () => void;
+function MiDiaZona({ vigente, abrir, crearCaptura, preguntar }: {
+  vigente: () => boolean; abrir: (id: string, proyecto: Proyecto) => void; crearCaptura: () => void; preguntar: () => void;
 }) {
   const [contexto, setContexto] = useState<{ zona: string | null; epoch: number } | null>(null);
   const epoch = useRef(0);
@@ -55,6 +56,7 @@ function MiDiaZona({ vigente, abrir, crearCaptura }: {
     return () => { sub.remove(); controller.current?.limpiar(); controller.current = null; setContexto(null); };
   }, [activar]));
   return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+    <Accion titulo="Preguntar al asistente" ejecutar={preguntar} />
     {!contexto ? <ActivityIndicator color={colors.primary} /> : !contexto.zona
       ? <View style={{ padding: 20 }}><Texto>Zona horaria no disponible. Revisa la zona del dispositivo y vuelve a intentarlo.</Texto><Accion titulo="Comprobar zona" ejecutar={activar} /></View>
       : <MiDiaContenido key={`${contexto.zona}:${contexto.epoch}`} zona={contexto.zona} vigente={vigente} abrir={abrir} crearCaptura={crearCaptura} registrar={c => { controller.current = c; }} />}

@@ -21,6 +21,7 @@ import {
   type ActualizarTareaInput,
 } from '../api/tareas';
 import { obtenerProyecto } from '../api/proyectos';
+import { obtenerEspacio } from '../api/espacios';
 import { mensajeDeError } from '../api/client';
 import { colors } from '../theme/colors';
 import type { RootStackParamList } from '../navigation/types';
@@ -108,6 +109,8 @@ export function TareaDetalleScreen() {
     retry: (count, error) => !accesoComentariosDenegado(error) && count < 2,
   });
   const proyecto = proyectoQuery.data ?? null;
+  const espacioQuery = useQuery({ queryKey: ['espacio', proyecto?.espacioId], enabled: !!proyecto?.espacioId,
+    queryFn: () => obtenerEspacio(proyecto!.espacioId), refetchOnMount: 'always', retry: false });
   const accesoPerdido = accesoComentariosDenegado(tareaQuery.error) ||
     accesoComentariosDenegado(proyectoQuery.error);
   useEffect(() => {
@@ -154,6 +157,8 @@ export function TareaDetalleScreen() {
       tarea={tarea}
       proyecto={proyecto}
       puedeMover={proyectoQuery.isSuccess && !proyectoQuery.isError && proyecto?.id === tarea.proyectoId && !proyecto.archivado}
+      puedePreguntar={proyectoQuery.isSuccess && !proyectoQuery.isError && !proyecto?.archivado && espacioQuery.isSuccess
+        && espacioQuery.isFetchedAfterMount && !espacioQuery.isFetching && espacioQuery.data.asistenteActivo === true}
     />
   );
 }
@@ -162,6 +167,7 @@ type DetalleContenidoProps = {
   tarea: TareaDetalle;
   proyecto: Proyecto | null;
   puedeMover: boolean;
+  puedePreguntar: boolean;
 };
 
 /**
@@ -173,6 +179,7 @@ function DetalleContenido({
   tarea,
   proyecto,
   puedeMover,
+  puedePreguntar,
 }: DetalleContenidoProps) {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
@@ -382,6 +389,7 @@ function DetalleContenido({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 20, paddingBottom: 48 }}
       >
+        {puedePreguntar && !accesoPerdido && <Pressable accessibilityRole="button" accessibilityLabel="Preguntar sobre esta tarea" onPress={() => navigation.navigate('Chat', { vista: { tipo: 'TAREA', id: tareaId } })} className="mb-3 min-h-[48px] justify-center"><Text className="font-semibold text-primary">Preguntar al asistente</Text></Pressable>}
         {proyecto?.archivado ? (
           <View className="mb-4 flex-row items-center gap-2 rounded-xl border border-tertiary bg-[#FBF9EE] px-4 py-3">
             <Ionicons name="archive-outline" size={18} color={colors.text} />

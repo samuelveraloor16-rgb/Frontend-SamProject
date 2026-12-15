@@ -59,6 +59,8 @@ type RequestOptions = {
   headers?: Record<string, string>;
   /** Metadatos de una respuesta exitosa, sin cambiar el valor retornado. */
   onResponseHeaders?: (headers: Headers) => void;
+  /** Código HTTP exitoso, tras comprobar que la sesión de origen sigue vigente. */
+  onResponseStatus?: (status: number) => void;
 };
 
 function normalizarMensajes(body: ApiErrorBody | undefined, fallback: string): string[] {
@@ -145,6 +147,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let text: string;
   requireCurrent();
+  options.onResponseStatus?.(res.status);
   options.onResponseHeaders?.(res.headers);
   try { text = await res.text(); } catch {
     throw new ApiRequestError(0, 'NetworkError', ['No se pudo completar la respuesta. Revisa tu conexión.']);

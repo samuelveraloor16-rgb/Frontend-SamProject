@@ -122,6 +122,7 @@ export function HomeScreen() {
           <Text className="text-primary font-semibold underline">Perfil</Text>
         </Pressable>
         <NotificacionesAcceso abrir={() => navigation.navigate('Notificaciones')} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Preguntar al asistente" onPress={() => navigation.navigate('Chat', { vista: { tipo: 'INICIO' } })} style={{ minHeight: 48, justifyContent: 'center' }}><Text className="font-semibold text-primary">Preguntar al asistente</Text></Pressable>
         <View className="mt-4 h-[3px] w-14 rounded-full bg-tertiary" />
         <InvitacionesAcceso revision={revisionInvitaciones} />
 

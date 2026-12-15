@@ -124,6 +124,7 @@ export function EspacioScreen() {
         }
         ListHeaderComponent={
           <>
+            {espacioQuery.isSuccess && espacioQuery.isFetchedAfterMount && !espacioQuery.isFetching && espacio?.asistenteActivo === true && <Pressable accessibilityRole="button" accessibilityLabel="Preguntar sobre este espacio" onPress={() => navigation.navigate('Chat', { vista: { tipo: 'ESPACIO', id: espacioId } })} className="mb-3 min-h-[48px] justify-center"><Text className="font-semibold text-primary">Preguntar al asistente</Text></Pressable>}
             {espacioQuery.isPending ? <ActivityIndicator color={colors.primary} /> : null}
             {espacioQuery.isError || denegado === espacioId ? (
               <View className="mb-3 rounded-xl border border-secondary bg-white px-4 py-3">
