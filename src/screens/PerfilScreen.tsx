@@ -10,7 +10,8 @@ import { FormField } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { PreferenciasNotificaciones } from '../components/PreferenciasNotificaciones';
-import { validarNombre, validarContrasena, validarConfirmacion } from '../lib/validation';
+import { VerificacionCorreoSection } from '../components/VerificacionCorreoSection';
+import { validarNombre, validarEmail, validarContrasena, validarConfirmacion } from '../lib/validation';
 import type { RootStackParamList } from '../navigation/types';
 
 function Marco({ titulo, children, volver }: { titulo: string; children: ReactNode; volver: () => void }) {
@@ -26,7 +27,8 @@ export function PerfilScreen({ navigation }: NativeStackScreenProps<RootStackPar
   const [perfil, setPerfil] = useState<Usuario | null>(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
-  const [campo, setCampo] = useState<{ nombre?: string | null; foto?: string | null }>({});
+  const [campo, setCampo] = useState<{ nombre?: string | null; email?: string | null; foto?: string | null }>({});
+  const [revisionVerificacion, setRevisionVerificacion] = useState(0);
   async function cargar() {
     const sello = capturarSesion(); if (!sello) return;
     setCargando(true); setErrorCarga(null);
@@ -41,11 +43,25 @@ export function PerfilScreen({ navigation }: NativeStackScreenProps<RootStackPar
   async function guardar() {
     // La acción del teclado también respeta el estado actual, no solo el render.
     if (perfilEscrituras.getSnapshot().fase !== 'listo') return;
-    const nombre = datos.nombre.trim(), foto = datos.foto.trim();
+    const nombre = datos.nombre.trim(), email = datos.email.trim(), foto = datos.foto.trim();
     let fotoError: string | null = null;
     if (foto) { try { const url = new URL(foto); if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) fotoError = 'Ingresa una URL http o https válida.'; } catch { fotoError = 'Ingresa una URL http o https válida.'; } }
-    const errores = { nombre: validarNombre(nombre), foto: fotoError }; setCampo(errores);
-    if (!errores.nombre && !errores.foto) await perfilEscrituras.guardar();
+    const errores = { nombre: validarNombre(nombre), email: validarEmail(email), foto: fotoError }; setCampo(errores);
+    if (!errores.nombre && !errores.email && !errores.foto) {
+      const emailAnterior = datos.originalEmail;
+      const actualizado = await perfilEscrituras.guardar();
+      if (actualizado) {
+        setPerfil(actualizado);
+        if (actualizado.email !== emailAnterior) setRevisionVerificacion(value => value + 1);
+      }
+    }
+  }
+  async function consultarPerfilIncierto() {
+    const emailAnterior = perfil?.email;
+    const consultado = await perfilEscrituras.consultar();
+    if (!consultado) return;
+    setPerfil(consultado);
+    if (consultado.email !== emailAnterior) setRevisionVerificacion(value => value + 1);
   }
   const bloqueado = datos.fase !== 'listo';
   return <Marco titulo="Perfil" volver={() => navigation.goBack()}>
@@ -53,13 +69,14 @@ export function PerfilScreen({ navigation }: NativeStackScreenProps<RootStackPar
       <ErrorBanner mensaje={errorCarga} />
       {errorCarga && <Pressable accessibilityRole="button" onPress={() => void cargar()} style={{ minHeight: 48, justifyContent: 'center' }}><Text className="text-primary underline">Reintentar carga</Text></Pressable>}
       {perfil && <>
-        <Text className="text-text mb-4">Correo: {perfil.email}</Text>
         <ErrorBanner mensaje={datos.error} />
         <FormField label="Nombre" accessibilityLabel="Nombre" value={datos.nombre} onChangeText={perfilEscrituras.editarNombre} error={campo.nombre} editable={datos.fase !== 'guardando' && datos.fase !== 'consultando'} returnKeyType="done" onSubmitEditing={guardar} />
+        <FormField label="Correo" accessibilityLabel="Correo" value={datos.email} onChangeText={perfilEscrituras.editarEmail} error={campo.email} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" editable={datos.fase !== 'guardando' && datos.fase !== 'consultando'} returnKeyType="done" onSubmitEditing={guardar} />
+        <VerificacionCorreoSection email={perfil.email} revision={revisionVerificacion} />
         <FormField label="Foto (URL)" accessibilityLabel="Foto (URL)" value={datos.foto} onChangeText={perfilEscrituras.editarFoto} error={campo.foto} autoCapitalize="none" autoCorrect={false} keyboardType="url" editable={datos.fase !== 'guardando' && datos.fase !== 'consultando'} returnKeyType="done" onSubmitEditing={guardar} />
         <Pressable accessibilityRole="button" disabled={datos.fase === 'guardando' || datos.fase === 'consultando'} onPress={perfilEscrituras.quitarFoto} style={{ minHeight: 48, justifyContent: 'center' }}><Text className="text-primary underline">Quitar foto</Text></Pressable>
         {datos.mensaje && <Text accessibilityLiveRegion="polite" className="text-text mb-3">{datos.mensaje}</Text>}
-        {(datos.fase === 'incierto' || datos.fase === 'consultando') && <PrimaryButton titulo="Consultar perfil" onPress={() => void perfilEscrituras.consultar()} cargando={datos.fase === 'consultando'} />}
+        {(datos.fase === 'incierto' || datos.fase === 'consultando') && <PrimaryButton titulo="Consultar perfil" onPress={() => void consultarPerfilIncierto()} cargando={datos.fase === 'consultando'} />}
         {datos.fase === 'revisar' && <Pressable accessibilityRole="button" onPress={perfilEscrituras.aceptarRevision} style={{ minHeight: 48, justifyContent: 'center' }}><Text className="text-primary font-semibold underline">He revisado; quiero continuar</Text></Pressable>}
         <PrimaryButton titulo="Guardar" onPress={guardar} cargando={datos.fase === 'guardando'} deshabilitado={bloqueado && datos.fase !== 'guardando'} />
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('CambiarContrasena')} style={{ minHeight: 56, justifyContent: 'center' }}><Text className="text-primary font-semibold">Cambiar contraseña ›</Text></Pressable>

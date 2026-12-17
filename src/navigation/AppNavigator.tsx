@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, View, ActivityIndicator, Text, Linking } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef, type LinkingOptions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -28,8 +28,10 @@ import { AceptarInvitacionScreen } from '../screens/AceptarInvitacionScreen';
 import { InvitacionesScreen } from '../screens/InvitacionesScreen';
 import { RecuperarScreen, ResetScreen } from '../screens/RecuperacionScreen';
 import { PerfilScreen, CambiarContrasenaScreen } from '../screens/PerfilScreen';
+import { VerificarCorreoScreen } from '../screens/VerificarCorreoScreen';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { parseResetLink, resolveExpoGoResetBase, ResetLinkCoordinator, type ResetLinkState } from '../lib/resetLink';
+import { parseVerifyEmailLink, VerifyEmailLinkCoordinator, type VerifyEmailLinkState } from '../lib/verifyEmailLink';
 import { useAuth } from '../auth/AuthContext';
 import { colors } from '../theme/colors';
 import type { PrincipalTabParamList, RootStackParamList } from './types';
@@ -71,8 +73,8 @@ const expoGoResetBase = resolveExpoGoResetBase({
 /** Reset se consume fuera del estado de navegación, incluido Expo Go actual. */
 const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['samproject://'],
-  async getInitialURL() { const url = await Linking.getInitialURL(); return url && !parseResetLink(url, expoGoResetBase) ? url : null; },
-  subscribe(listener) { const sub = Linking.addEventListener('url', ({ url }) => { if (!parseResetLink(url, expoGoResetBase)) listener(url); }); return () => sub.remove(); },
+  async getInitialURL() { const url = await Linking.getInitialURL(); return url && !parseResetLink(url, expoGoResetBase) && !parseVerifyEmailLink(url) ? url : null; },
+  subscribe(listener) { const sub = Linking.addEventListener('url', ({ url }) => { if (!parseResetLink(url, expoGoResetBase) && !parseVerifyEmailLink(url)) listener(url); }); return () => sub.remove(); },
   config: {
     screens: {
       Principal: {
@@ -116,14 +118,28 @@ export function AppNavigator() {
   const [navigationRef] = useState(() => createNavigationContainerRef<RootStackParamList>());
   useEffect(() => () => push.setNavigator(null), [push]);
   const coordinator = useRef(new ResetLinkCoordinator(expoGoResetBase));
+  const verifyCoordinator = useRef(new VerifyEmailLinkCoordinator());
   const [reset, setReset] = useState<ResetLinkState | null>(null);
+  const [verifyEmail, setVerifyEmail] = useState<VerifyEmailLinkState | null>(null);
+  const consumirVerificacion = useCallback((id: number) => {
+    const token = verifyCoordinator.current.consume(id);
+    setVerifyEmail(current => current?.id === id ? { ...current, token: null } : current);
+    return token;
+  }, []);
+  const cerrarVerificacion = useCallback((id: number) => {
+    setVerifyEmail(verifyCoordinator.current.close(id));
+  }, []);
   const [recuperar, setRecuperar] = useState(false);
   useEffect(() => {
     let activo = true;
     const handle = (url: string, initial = false) => {
       const parsed = parseResetLink(url, expoGoResetBase);
-      if (!parsed) return;
-      setRecuperar(false); setReset(coordinator.current.receive(url, initial));
+      if (parsed) {
+        setVerifyEmail(null); setRecuperar(false); setReset(coordinator.current.receive(url, initial)); return;
+      }
+      if (parseVerifyEmailLink(url)) {
+        setReset(null); setRecuperar(false); setVerifyEmail(verifyCoordinator.current.receive(url));
+      }
     };
     const sub = Linking.addEventListener('url', ({ url }) => handle(url));
     void Linking.getInitialURL().then(url => { if (activo && url) handle(url, true); }).catch(() => {});
@@ -131,6 +147,7 @@ export function AppNavigator() {
   }, []);
 
   const errorBorrado = <View className="flex-1 justify-center bg-background px-6"><Text accessibilityRole="header" className="text-primary text-[24px] mb-4">No se pudo proteger la sesión</Text>{aviso ? <Text accessibilityLiveRegion="polite" className="text-text mb-3">{aviso}</Text> : null}<Text accessibilityLiveRegion="polite" className="text-text mb-5">{errorValidacion}</Text><PrimaryButton titulo="Reintentar" onPress={() => void reintentarBorrado()} /></View>;
+  if (verifyEmail) return <VerificarCorreoScreen key={verifyEmail.id} enlace={verifyEmail} consumir={consumirVerificacion} cerrar={cerrarVerificacion} />;
   if (reset) {
     const bloqueado = estado === 'borrando' || estado === 'error-borrado';
     return <View style={{ flex: 1 }}>

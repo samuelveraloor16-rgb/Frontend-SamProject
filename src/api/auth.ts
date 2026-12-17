@@ -50,7 +50,7 @@ export function solicitarRecuperacion(email: string): Promise<{ mensaje: string 
 export function restablecerContrasena(token: string, contrasenaNueva: string): Promise<{ mensaje: string }> {
   return requestConPlazo('/auth/restablecer', { method: 'POST', body: { token, contrasenaNueva }, auth: false });
 }
-export function actualizarPerfil(input: { nombre?: string; fotoUrl?: string | null }): Promise<Usuario> {
+export function actualizarPerfil(input: { nombre?: string; email?: string; fotoUrl?: string | null }): Promise<Usuario> {
   return requestConPlazo('/perfil', { method: 'PATCH', body: input });
 }
 export function cambiarContrasena(contrasenaActual: string, contrasenaNueva: string): Promise<{ mensaje: string }> {
