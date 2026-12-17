@@ -5,7 +5,7 @@ export const ADJUNTO_MIMES = ['application/pdf', 'image/jpeg', 'image/png'] as c
 export type MimeAdjunto = typeof ADJUNTO_MIMES[number];
 export type Adjunto = {
   id: string; tareaId: string; nombreArchivo: string; mimeType: MimeAdjunto;
-  tamanoBytes: number; subidoPorId: string; estado: 'ANALIZANDO' | 'LISTO'; creadoEn: string;
+  tamanoBytes: number; subidoPorId: string; estado: 'ANALIZANDO' | 'LISTO' | 'RECHAZADO'; creadoEn: string;
 };
 export type PaginaAdjuntos = { datos: Adjunto[]; meta: { limite: number; siguienteCursor: string | null } };
 const objeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -24,7 +24,7 @@ export function validarAdjunto(v: unknown, tareaId?: string): Adjunto {
   if (!objeto(v) || !exacto(v, ['id', 'tareaId', 'nombreArchivo', 'mimeType', 'tamanoBytes', 'subidoPorId', 'estado', 'creadoEn'])
     || !texto(v.id) || !texto(v.tareaId) || (tareaId !== undefined && v.tareaId !== tareaId) || !texto(v.subidoPorId)
     || !archivoAdjuntoValido(v.nombreArchivo as string, v.mimeType as string, v.tamanoBytes as number)
-    || !['ANALIZANDO', 'LISTO'].includes(v.estado as string) || !texto(v.creadoEn) || !/Z$/.test(v.creadoEn) || !Number.isFinite(Date.parse(v.creadoEn))) throw invalido();
+    || !['ANALIZANDO', 'LISTO', 'RECHAZADO'].includes(v.estado as string) || !texto(v.creadoEn) || !/Z$/.test(v.creadoEn) || !Number.isFinite(Date.parse(v.creadoEn))) throw invalido();
   return v as Adjunto;
 }
 /** No capacidades inferidas desde un 200, un rol o un flag local. Solo metadatos. */

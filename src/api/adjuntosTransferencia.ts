@@ -7,6 +7,15 @@ export type ContextoAdjuntos = { jwt: string; signal: AbortSignal; vigente: () =
 const fallo = (status: number) => new ApiRequestError(status, 'AttachmentTransfer', [status === 503
   ? 'Los adjuntos no están disponibles por el momento.' : status === 409 ? 'No se pudo completar la solicitud. Consulta los adjuntos antes de reintentar.'
     : 'No se pudo completar la transferencia del adjunto.']);
+async function falloBackend(response: Response) {
+  try {
+    const body = await response.json() as { message?: unknown; error?: unknown };
+    const mensajes = Array.isArray(body.message) ? body.message.filter((v): v is string => typeof v === 'string' && v.length > 0)
+      : typeof body.message === 'string' && body.message.length > 0 ? [body.message] : [];
+    if (mensajes.length > 0) return new ApiRequestError(response.status, typeof body.error === 'string' ? body.error : 'AttachmentTransfer', mensajes);
+  } catch { /* La respuesta de error puede no ser JSON. */ }
+  return fallo(response.status);
+}
 function comprobar(c: ContextoAdjuntos) {
   if (c.signal.aborted || !c.vigente()) throw fallo(-1);
   if (!c.jwt) throw fallo(401);
@@ -31,7 +40,7 @@ async function enviar(path: string, c: ContextoAdjuntos, signal: AbortSignal, op
   const response = await expoFetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${c.jwt}` }, signal, redirect: 'error', credentials: 'omit' });
   comprobar(c);
   if (response.redirected || response.url !== url) throw fallo(502);
-  if (response.status !== status) { await response.body?.cancel().catch(() => {}); throw fallo(response.status); }
+  if (response.status !== status) throw await falloBackend(response);
   return response;
 }
 /** Intención inmutable, clave estable y exclusión de doble envío; cero retry automático.

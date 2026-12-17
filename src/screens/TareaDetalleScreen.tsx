@@ -159,6 +159,7 @@ export function TareaDetalleScreen() {
       puedeMover={proyectoQuery.isSuccess && !proyectoQuery.isError && proyecto?.id === tarea.proyectoId && !proyecto.archivado}
       puedePreguntar={proyectoQuery.isSuccess && !proyectoQuery.isError && !proyecto?.archivado && espacioQuery.isSuccess
         && espacioQuery.isFetchedAfterMount && !espacioQuery.isFetching && espacioQuery.data.asistenteActivo === true}
+      rolActual={espacioQuery.data?.miRol ?? null}
     />
   );
 }
@@ -168,6 +169,7 @@ type DetalleContenidoProps = {
   proyecto: Proyecto | null;
   puedeMover: boolean;
   puedePreguntar: boolean;
+  rolActual: 'ADMINISTRADOR' | 'MIEMBRO' | null;
 };
 
 /**
@@ -180,6 +182,7 @@ function DetalleContenido({
   proyecto,
   puedeMover,
   puedePreguntar,
+  rolActual,
 }: DetalleContenidoProps) {
   const navigation = useNavigation<Nav>();
   const queryClient = useQueryClient();
@@ -638,7 +641,7 @@ function DetalleContenido({
         ) : null}
 
         <ComentariosSection key={tareaId} tareaId={tareaId} soloLectura={soloLectura} />
-        <AdjuntosSection key={`adjuntos:${tareaId}`} tareaId={tareaId} />
+        <AdjuntosSection key={`adjuntos:${tareaId}`} tareaId={tareaId} rolActual={rolActual} archivado={proyecto?.archivado === true} />
         <PrimaryButton titulo="Ver historial de la tarea" onPress={() => navigation.navigate('Historial', { tipo: 'tarea', id: tareaId })} />
 
         {puedeMover && !esSubtarea && proyecto ? <MoverTarea key={`${tareaId}:${tarea.proyectoId}`} tareaId={tareaId} proyectoId={tarea.proyectoId} espacioId={proyecto.espacioId} bloqueado={bloqueado || hayCambios || guardar.isPending || cambiarEstado.isPending || cambiarEstadoSubtarea.isPending || eliminarSubtarea.isPending || eliminar.isPending} /> : null}
