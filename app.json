@@ -19,7 +19,7 @@
         "foregroundImage": "./assets/icon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.frontendsamproject"
+      "package": "com.samproject.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"

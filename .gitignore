@@ -60,6 +60,9 @@ secrets/
 pg-secrets.cjs
 credentials.json
 service-account*.json
+*service-account*.json
+*serviceAccount*.json
+firebase-adminsdk*.json
 
 # Artefactos, respaldos y runtime local; no fuentes ni fixtures
 .artifacts/
