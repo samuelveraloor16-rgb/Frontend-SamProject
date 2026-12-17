@@ -107,7 +107,7 @@ export function MetricasPanel({ metricas: m }: { metricas: MetricasProyecto }) {
       <Text style={styles.body}>Las vencidas son parte del trabajo pendiente, no un estado adicional: su banda se dibuja dentro del tramo pendiente y no se añade al total.</Text>
       <Text style={styles.note}>Las barras solo comparan cada cifra con el total del servidor; no se recalculan porcentajes ni métricas de negocio.</Text>
     </View>
-    <Text style={styles.note}>Ritmo semanal no disponible; este panel no calcula ni estima fechas.</Text>
+    <Text style={styles.note}>Ritmo semanal: {m.ritmo.disponible ? 'disponible' : `no disponible (${m.ritmo.motivo})`}. Este panel no calcula ni estima fechas.</Text>
   </>;
 }
 /** Geometría de presentación: compara una cifra cruda con una base del backend; no crea métricas. */

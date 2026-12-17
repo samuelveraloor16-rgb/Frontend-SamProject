@@ -16,7 +16,7 @@ const cl = load('api/client', { './config': { API_BASE_URL: 'https://example.inv
 const api = load('api/metricas', { './client': cl });
 const { PanelProyectoController: Controller } = load('lib/PanelProyectoController', { '../api/client': cl, '../api/metricas': api });
 // Deliberadamente independientes: si el cliente recompone sumas/progreso falla la prueba.
-const metricas = (id = 'p') => ({ proyectoId: id, calculadoEn: '2026-11-26T12:00:00.000Z', total: 81, hechas: 12, pendientes: 21, enCurso: 8, trabajoPendiente: 67, vencidas: 4, progreso: 73.4 });
+const metricas = (id = 'p') => ({ proyectoId: id, calculadoEn: '2026-11-26T12:00:00.000Z', total: 81, hechas: 12, pendientes: 21, enCurso: 8, trabajoPendiente: 67, vencidas: 4, progreso: 73.4, ritmo: { disponible: false, motivo: 'COBERTURA_NO_ACREDITADA' } });
 const proyecto = (id = 'p', archivado = false) => ({ id, nombre: 'Proyecto real', archivado, progreso: 99, total: 999 });
 function deferred() { let resolve, reject; const promise = new Promise((a,b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 function setup(id = 'p') {
@@ -74,7 +74,7 @@ test('plazo incluye fetch/cuerpo colgado; éxito y 401 tardíos descartados sin 
 });
 test('validación de shape/rangos sin reconstruir relaciones backend', () => {
   assert.deepEqual(plain(api.validarMetricas(metricas(),'p')),metricas());
-  for(const patch of [{proyectoId:'other'},{calculadoEn:'bad'},{calculadoEn:5},{total:-1},{hechas:1.5},{pendientes:82},{enCurso:NaN},{trabajoPendiente:Infinity},{vencidas:-1},{progreso:101},{progreso:'50'}]) {
+  for(const patch of [{proyectoId:'other'},{calculadoEn:'bad'},{calculadoEn:5},{total:-1},{hechas:1.5},{pendientes:82},{enCurso:NaN},{trabajoPendiente:Infinity},{vencidas:-1},{progreso:101},{progreso:'50'},{ritmo:undefined},{ritmo:{disponible:true,motivo:'COBERTURA_NO_ACREDITADA'}},{ritmo:{disponible:false,motivo:'OTRO'}}]) {
     assert.throws(()=>api.validarMetricas({...metricas(),...patch},'p'));
   }
   assert.throws(()=>api.validarMetricas(null,'p'));
@@ -169,7 +169,7 @@ test('RF22 desglose literal independiente del total, compatible con runtime prev
 });
 test('UI hosts simulados: cifras backend sin recálculo, barras solo geometría y progreso accesible', () => {
   const {MetricasPanel}=uiModule(); const tree=render(MetricasPanel({metricas:metricas()})), t=text(tree), all=nodes(tree);
-  for(const expected of ['73.4%','12 completadas','Total: 81','Pendientes (sin iniciar): 21','En curso: 8','Completadas: 12','Trabajo pendiente: 67','Vencidas: 4','Actualizado:','Ritmo semanal no disponible','no un estado adicional']) assert.ok(t.includes(expected),expected);
+  for(const expected of ['73.4%','12 completadas','Total: 81','Pendientes (sin iniciar): 21','En curso: 8','Completadas: 12','Trabajo pendiente: 67','Vencidas: 4','Actualizado:','Ritmo semanal: no disponible (COBERTURA_NO_ACREDITADA)','no un estado adicional']) assert.ok(t.includes(expected),expected);
   const progress=all.find(n=>n.props.accessibilityRole==='progressbar'); assert.equal(progress.props.accessibilityValue.now,73.4);
   assert.ok(all.some(n=>n.props.accessibilityLabel==='Pendientes (sin iniciar): 21'));
   assert.ok(all.some(n=>Array.isArray(n.props.style)&&n.props.style.some(s=>s.width===`${21/81*100}%`)));
@@ -184,7 +184,7 @@ test('RF22 presentación: vencidas como subconjunto no sumable del trabajo pendi
   assert.match(grupo.props.accessibilityLabel,/Trabajo pendiente: 67 de 81/);
   assert.match(grupo.props.accessibilityLabel,/Vencidas: 4/);
   assert.match(grupo.props.accessibilityLabel,/no se suman/);
-  for(const expected of ['Trabajo pendiente: 67 de 81','Vencidas: 4 · subconjunto ya incluido, no se suma','El total cuenta tareas sin subtareas y cada subtarea','una tarea con subtareas no se cuenta aparte','no un estado adicional','Ritmo semanal no disponible','no se recalculan porcentajes']) assert.ok(t.includes(expected),expected);
+  for(const expected of ['Trabajo pendiente: 67 de 81','Vencidas: 4 · subconjunto ya incluido, no se suma','El total cuenta tareas sin subtareas y cada subtarea','una tarea con subtareas no se cuenta aparte','no un estado adicional','Ritmo semanal: no disponible (COBERTURA_NO_ACREDITADA)','no se recalculan porcentajes']) assert.ok(t.includes(expected),expected);
   const widths=all.flatMap(n=>Array.isArray(n.props.style)?n.props.style:[n.props.style]).map(s=>s&&s.width).filter(Boolean);
   assert.ok(widths.includes(`${67/81*100}%`)); assert.ok(widths.includes(`${4/67*100}%`));
   // El único porcentaje visible es el que entrega el backend; el resto es geometría sin texto derivado.

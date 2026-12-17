@@ -6,6 +6,7 @@ export type MetricasProyecto = {
   proyectoId: string; calculadoEn: string;
   total: number; hechas: number; pendientes: number; enCurso: number;
   trabajoPendiente: number; vencidas: number; progreso: number;
+  ritmo: { disponible: false; motivo: 'COBERTURA_NO_ACREDITADA' };
   tareasPrincipales?: number; subtareas?: number;
 };
 
@@ -38,6 +39,8 @@ export function validarMetricas(data: MetricasProyecto, proyectoId: string): Met
     if (!Number.isSafeInteger(data[campo]) || data[campo] < 0 || (campo !== 'total' && data[campo] > data.total)) throw new Error('Conteo inválido');
   }
   if (typeof data.progreso !== 'number' || !Number.isFinite(data.progreso) || data.progreso < 0 || data.progreso > 100) throw new Error('Progreso inválido');
+  if (!data.ritmo || data.ritmo.disponible !== false || data.ritmo.motivo !== 'COBERTURA_NO_ACREDITADA'
+      || Object.keys(data.ritmo).length !== 2) throw new Error('Ritmo inválido');
   // El runtime anterior no envía la extensión. Una respuesta parcial o inválida
   // tampoco acredita el desglose completo; no afecta al corte canónico anterior.
   const { tareasPrincipales, subtareas, ...base } = data;
